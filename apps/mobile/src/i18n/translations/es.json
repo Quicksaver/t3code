@@ -7636,6 +7636,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " envió una configuración del servidor incompatible."],
   "e64a058cde21bcdc": "Actualiza el cliente y el servidor a versiones compatibles.",
+  "1c09739a7a3b05cc": "No se pudieron cargar los hilos archivados.",
   "2682ac8c9cb59733": "Error al subir. Toca para reintentar.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -11217,9 +11218,122 @@
   "25d449961765212f": "No se pudieron leer los permisos de notificaciones.",
   "e2609c7786505d7f": "No se pudieron solicitar los permisos de notificaciones.",
   "6a23e2b2e563f467": "Alertas de agentes",
+  "84679701ef3295cf": [
+    "Resultado parcial: Con éxito: ",
+    ["succeeded"],
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Con error: ", ["failed"]]
+      }
+    ],
+    [
+      "skipped",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Omitidas por estar ya en curso: ", ["skipped"]]
+      }
+    ],
+    ", Con errores inesperados: ",
+    ["unexpected"],
+    ", Sin intentar: ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "Una o más acciones sobre hilos archivados fallaron de forma inesperada.",
+  "98a17a5b752e3f99": [
+    "Con éxito: ",
+    ["succeeded"],
+    ", Con error: ",
+    ["failed"],
+    ", Omitidas por estar ya en curso: ",
+    ["skipped"],
+    "."
+  ],
+  "03312d348402b22a": ["Con éxito: ", ["succeeded"], ", Con error: ", ["failed"], "."],
+  "d2e13801b8453dfe": [
+    "Con éxito: ",
+    ["succeeded"],
+    ", Omitidas por estar ya en curso: ",
+    ["skipped"],
+    "."
+  ],
+  "6d45f0701cda0c20": ["Con éxito: ", ["succeeded"], "."],
+  "839efc519584970f": ["Errores: ", ["messages"]],
+  "81589f3da5468ad4": ["Errores: ", ["messages"], " y ", ["count"], " más"],
+  "85b7467f94482413": "Eliminar un hilo principal también elimina sus chats laterales.",
+  "7c6d4a8df5cf8c14": "¿Restaurar las conversaciones archivadas que coinciden?",
+  "2aea3b24c02be0b7": "¿Restaurar todas las conversaciones archivadas?",
+  "1bc1a0e89104e5f5": "¿Eliminar las conversaciones archivadas que coinciden?",
+  "a03ad8ea39cd3f8a": "¿Eliminar todas las conversaciones archivadas?",
+  "add3ae1259bf5757": [
+    "¿Restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversación"],
+        "other": [["count"], " conversaciones"]
+      }
+    ],
+    " de «",
+    ["projectTitle"],
+    "»?"
+  ],
+  "77c9d36359f2e70b": [
+    "¿Eliminar permanentemente ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversación"],
+        "other": [["count"], " conversaciones"]
+      }
+    ],
+    " de «",
+    ["projectTitle"],
+    "»? También se borrará su historial del terminal."
+  ],
+  "40127601c29d51cf": "Al restaurar un hilo principal también se pueden restaurar chats laterales que no estén seleccionados.",
+  "23b9335e655cc1be": "Desarchivar",
+  "1e47ac9ad305c276": "No se restauraron todos los hilos archivados",
+  "53bad907ecedbecc": "No se eliminaron todos los hilos archivados",
+  "c386bbcf56df9341": "Acción de archivo no disponible",
+  "90f88689c3b3ed51": "Ya hay una acción de archivo en curso",
+  "29f58c4aad45bbe7": "Espera a que termine la acción en curso sobre el hilo archivado.",
   "8483b7ab8af1d10a": "Opciones de hilos archivados",
+  "83ff8857429daf2b": "Ordenar los hilos archivados",
+  "66af640bbd59d6c9": "Archivo: más recientes primero",
+  "da4ddc2f72d6bc3d": "Archivo: más antiguos primero",
+  "716d8c42cb863317": "Creación: más recientes primero",
+  "306b22ee8722f3e8": "Creación: más antiguos primero",
   "28c0be74dd5fad3b": "Actualizar hilos archivados",
-  "ef5fd3138f95f318": "No se pudieron cargar todos los archivados",
+  "abe0d04512483c8e": ["Ordenar por ", ["field"]],
+  "302d07222bb423de": ["Acciones del proyecto ", ["project"]],
+  "c2818e69611ccd06": "Restaurar coincidencias",
+  "b911f04e332aef0a": "Restaurar todo",
+  "966ddbc7bd0edd71": "Eliminar coincidencias",
+  "c18e249e86636782": "Eliminar todo",
+  "d6bfde8400d08134": ["Contraer ", ["project"]],
+  "5f78b31df313f6e2": ["Expandir ", ["project"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo archivado"],
+        "other": [["count"], " hilos archivados"]
+      }
+    ]
+  ],
+  "8e6ec6467774a9ce": "Archivado",
+  "38fb2ce8e4a64b57": "Creación",
+  "d63271c7d563fbea": "Eliminar",
+  "6d7575ee4022617e": ["Archivado ", ["archivedAge"], " · Creado ", ["createdAge"]],
+  "003aa9115365f752": "Ordenar por",
   "26a8e439cedbce61": "Cargando archivados...",
   "b95d1b796e53bf8f": "Cerrar navegador",
   "08155183d8929aa3": "Atrás",
@@ -11528,6 +11642,7 @@
   "002002033d8524aa": ["Se quitará «", ["title"], "»."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "No se pudo quitar la tarea pendiente.",
+  "2031547d8a200722": "Esta conversación se ha retirado del archivo.",
   "6a66deb361123960": "Publicando comentario",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidad del comentario",

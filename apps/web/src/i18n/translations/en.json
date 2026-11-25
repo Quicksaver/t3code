@@ -3067,6 +3067,7 @@
   "7998b80e7bd5c098": [["host"], " sent a server configuration update this client could not read."],
   "0c2ec130fcde3ee4": [["host"], " sent an incompatible server configuration."],
   "e64a058cde21bcdc": "Update the client and server to compatible versions.",
+  "1c09739a7a3b05cc": "Failed to load archived threads.",
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -8802,6 +8803,7 @@
   "6695b76e97426e7a": "This will move the thread out of your pinned section.",
   "705d2c620bd5c963": "Thread deleted, but navigation failed",
   "e7948a6f2bea1555": "Failed to undo archive",
+  "2031547d8a200722": "This conversation has left Archive.",
   "99a1e8b0fadf39c2": "This thread is the only one linked to this worktree:",
   "82c8341b89d7abbf": "Delete the worktree too?",
   "0ee960d023f87dd9": "This connection can no longer remove worktrees.",
@@ -15692,34 +15694,75 @@
   "505798f02721ab9f": "Keep branch and worktree controls below the composer after a thread starts.",
   "ce581268956c79c1": "Reset composer context to default",
   "b5b841f1f227da08": "Keep composer context visible in active threads",
+  "abe0d04512483c8e": ["Sort by ", ["field"]],
+  "6f35dd9e646ba849": ["Sort by ", ["field"], ", ascending"],
+  "dcf508217e10e45c": ["Sort by ", ["field"], ", descending"],
+  "48b0eeb520f6ca28": "Search archived conversations",
   "23b9335e655cc1be": "Unarchive",
   "da15b6249d6f5e8c": ["Unarchive ", ["title"]],
   "ac6cda4a07280973": "Failed to unarchive thread",
+  "0dc152758e16aef8": ["Delete archived conversation \"", ["title"], "\"?"],
+  "85b7467f94482413": "Deleting a parent also deletes its side chats.",
+  "1e509ac15a2471da": ["Unarchive matching archived conversations in \"", ["projectName"], "\"?"],
+  "5a8dfdbba16e2fd4": ["Unarchive all archived conversations in \"", ["projectName"], "\"?"],
+  "ad249ba4e90bd8a3": [
+    "This will restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation"],
+        "other": [["count"], " conversations"]
+      }
+    ],
+    "."
+  ],
+  "40127601c29d51cf": "Restoring a parent may also restore side chats outside the selection.",
+  "1e47ac9ad305c276": "Archived threads not fully unarchived",
+  "641613d83fbe5c44": ["Delete matching archived conversations in \"", ["projectName"], "\"?"],
+  "498197d87fc91a25": ["Delete all archived conversations in \"", ["projectName"], "\"?"],
+  "c256532a9af950b2": [
+    "This permanently clears conversation history for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation"],
+        "other": [["count"], " conversations"]
+      }
+    ],
+    "."
+  ],
+  "53bad907ecedbecc": "Archived threads not fully deleted",
+  "0a56369445747129": "Archived project action failed",
+  "183fac3cfac186a6": "Try again to load archives",
   "d63271c7d563fbea": "Delete",
   "a71dbfe78544267d": ["Delete ", ["title"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archived thread"],
+        "other": [["count"], " archived threads"]
+      }
+    ]
+  ],
+  "302d07222bb423de": ["Project actions for ", ["project"]],
+  "8e6ec6467774a9ce": "Archived",
+  "38fb2ce8e4a64b57": "Created",
+  "ef5fd3138f95f318": "Could not load every archive",
   "e2bc2d1444889418": "Archived thread action failed",
   "b248f0d328e78d43": "Loading archived threads",
-  "27c561953cf60eb0": "Could not load archived threads",
   "e15dec65e9af7991": "No archived threads",
   "d0091af66f464127": "Checking connected environments.",
+  "8a7e58cd211fd13d": ["No archived conversation titles match \"", ["query"], "\"."],
+  "6d7575ee4022617e": ["Archived ", ["archivedAge"], " · Created ", ["createdAge"]],
   "de02a440be900529": "Threads you archive stay here and can be restored at any time.",
   "478049513e5dde48": "Archive a thread",
   "f0e943bdf993c7da": "From its menu in the sidebar.",
   "96e36e0333af5535": "Settled threads",
   "ce399c8daf2eb57c": "Cleared from Settled.",
-  "5792186af998d39a": [
-    "Archived",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · Created ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "71b051cc106b540c": [
     [
       "count",
@@ -20783,6 +20826,47 @@
   "dc4980666a27677e": "All languages",
   "111dbc8f88feacff": "No languages match.",
   "003aa9115365f752": "Sort by",
+  "c2818e69611ccd06": "Unarchive matching",
+  "b911f04e332aef0a": "Unarchive all",
+  "966ddbc7bd0edd71": "Delete matching",
+  "c18e249e86636782": "Delete all",
+  "6120fadc4f159a1a": [
+    ["succeeded"],
+    " succeeded, ",
+    ["failed"],
+    " failed, ",
+    ["interrupted"],
+    " interrupted."
+  ],
+  "e314fe50da6214f2": [["succeeded"], " succeeded, ", ["failed"], " failed."],
+  "d3e65595c9d0a8b0": [
+    "Partial outcome: ",
+    ["succeeded"],
+    " succeeded, ",
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [["failed"], " failed, "]
+      }
+    ],
+    [
+      "interrupted",
+      "plural",
+      {
+        "=0": "",
+        "other": [["interrupted"], " interrupted, "]
+      }
+    ],
+    ["unexpected"],
+    " failed unexpectedly, ",
+    ["notAttempted"],
+    " not attempted."
+  ],
+  "c1588ce3757409c5": "One or more archived thread actions failed unexpectedly.",
+  "839efc519584970f": ["Failures: ", ["messages"]],
+  "81589f3da5468ad4": ["Failures: ", ["messages"], "; ", ["count"], " more"],
   "736406a96ddadcd8": "Downloaded only",
   "0b5ab0399461fdbd": "Use existing",
   "790951b4fc82052f": "Test model",
@@ -23256,10 +23340,12 @@
   "454bb336dd9f898e": "Go back",
   "0cba1f5dd57f69fe": "I understand",
   "7fb7ec3e37bcad13": "Couldn't save. Try again.",
-  "a1cf50ddc345b7f3": "Search archived threads",
   "7396d44bd1e6a2d7": "Clear search",
+  "c386bbcf56df9341": "Archive action unavailable",
+  "90f88689c3b3ed51": "Archive action already in progress",
+  "29f58c4aad45bbe7": "Wait for the current archived thread action to finish.",
+  "5b29924940166090": "Archived thread confirmation failed",
   "17465962a6b31078": "No matching archived threads",
-  "bf48d23c0e9359d6": "Try another title, project, or environment.",
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "c38ec1ad5100c82e": "Manual update required",
   "bfd4ecb7c3b3287e": "Open downloads",

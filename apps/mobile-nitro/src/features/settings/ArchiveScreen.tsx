@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import {
   type ArchivedSnapshotEntry,
-  createArchivedThreadSnapshotsAtomFamily,
+  createArchivedThreadSnapshots,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
@@ -23,7 +23,7 @@ import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import { environmentPresentations, environmentShell } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { readEnvironmentScope } from "../../state/server.ts";
 import {
@@ -44,8 +44,9 @@ import { Note, SETTINGS_SECTION_GAP, SettingsPage } from "./controls.tsx";
 // The trial has no thread-tag filter setting, so no tag hides a thread.
 const NO_HIDDEN_TAGS = Atom.make<ReadonlyArray<string> | null>(null);
 
-const archivedSnapshotsAtom = createArchivedThreadSnapshotsAtomFamily({
+const { snapshotsAtom: archivedSnapshotsAtom } = createArchivedThreadSnapshots({
   getSnapshotAtom: archivedSnapshotAtom,
+  getLiveShellAtom: environmentShell.stateValueAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   hiddenThreadKeysAtom: environmentThreadShells.hiddenThreadKeysAtom,
   liveThreadRefsAtom: environmentThreadShells.threadRefsAtom,

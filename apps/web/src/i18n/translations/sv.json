@@ -3119,6 +3119,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " skickade en inkompatibel serverkonfiguration."],
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
+  "1c09739a7a3b05cc": "Det gick inte att läsa in arkiverade trådar.",
   "2682ac8c9cb59733": "Uppladdningen misslyckades. Tryck för att försöka igen.",
   "e8e07f50232cd188": "0 byte",
   "355422b3b11276a5": [["size"], " kB"],
@@ -8901,6 +8902,7 @@
   "6695b76e97426e7a": "Det här flyttar tråden från dina fästa trådar.",
   "705d2c620bd5c963": "Tråden togs bort, men navigeringen misslyckades",
   "e7948a6f2bea1555": "Det gick inte att ångra arkiveringen",
+  "2031547d8a200722": "Den här konversationen har tagits bort från arkivet.",
   "99a1e8b0fadf39c2": "Den här tråden är den enda som är länkad till den här worktree:n:",
   "82c8341b89d7abbf": "Ta bort worktree:n också?",
   "0ee960d023f87dd9": "Den här anslutningen kan inte längre ta bort worktrees.",
@@ -15809,33 +15811,75 @@
   "505798f02721ab9f": "Behåll gren- och worktree-kontroller under inmatningsfältet efter att en tråd har startat.",
   "ce581268956c79c1": "Återställ kontext i inmatningsfältet till standard",
   "b5b841f1f227da08": "Håll inmatningsfältets kontext synlig i aktiva trådar",
+  "abe0d04512483c8e": ["Sortera efter ", ["field"]],
+  "6f35dd9e646ba849": ["Sortera efter ", ["field"], ", stigande"],
+  "dcf508217e10e45c": ["Sortera efter ", ["field"], ", fallande"],
+  "48b0eeb520f6ca28": "Sök i arkiverade konversationer",
   "23b9335e655cc1be": "Avarkivera",
   "da15b6249d6f5e8c": ["Avarkivera ", ["title"]],
   "ac6cda4a07280973": "Det gick inte att avarkivera tråden",
+  "0dc152758e16aef8": ["Ta bort den arkiverade konversationen ”", ["title"], "”?"],
+  "85b7467f94482413": "När en överordnad tråd tas bort tas även dess sidokonversationer bort.",
+  "1e509ac15a2471da": ["Återställa matchande arkiverade konversationer i ”", ["projectName"], "”?"],
+  "5a8dfdbba16e2fd4": ["Återställa alla arkiverade konversationer i ”", ["projectName"], "”?"],
+  "ad249ba4e90bd8a3": [
+    "Det här återställer ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " konversation"],
+        "other": [["count"], " konversationer"]
+      }
+    ],
+    "."
+  ],
+  "40127601c29d51cf": "När en överordnad tråd återställs kan även sidokonversationer utanför urvalet återställas.",
+  "1e47ac9ad305c276": "Alla arkiverade trådar kunde inte återställas",
+  "641613d83fbe5c44": ["Ta bort matchande arkiverade konversationer i ”", ["projectName"], "”?"],
+  "498197d87fc91a25": ["Ta bort alla arkiverade konversationer i ”", ["projectName"], "”?"],
+  "c256532a9af950b2": [
+    "Konversationshistoriken för ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " konversation"],
+        "other": [["count"], " konversationer"]
+      }
+    ],
+    " raderas permanent."
+  ],
+  "53bad907ecedbecc": "Alla arkiverade trådar kunde inte tas bort",
+  "0a56369445747129": "Projektets arkivåtgärd misslyckades",
+  "183fac3cfac186a6": "Försök läsa in arkivet igen",
   "d63271c7d563fbea": "Ta bort",
   "a71dbfe78544267d": ["Ta bort ", ["title"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arkiverad tråd"],
+        "other": [["count"], " arkiverade trådar"]
+      }
+    ]
+  ],
+  "302d07222bb423de": ["Projektåtgärder för ", ["project"]],
+  "8e6ec6467774a9ce": "Arkiverat",
+  "38fb2ce8e4a64b57": "Skapad",
+  "ef5fd3138f95f318": "Kunde inte läsa in alla arkiv",
   "e2bc2d1444889418": "Åtgärden för den arkiverade tråden misslyckades",
   "b248f0d328e78d43": "Läser in arkiverade trådar",
-  "27c561953cf60eb0": "Kunde inte läsa in arkiverade trådar",
   "e15dec65e9af7991": "Inga arkiverade trådar",
   "d0091af66f464127": "Kontrollerar anslutna miljöer.",
+  "8a7e58cd211fd13d": ["Ingen titel på en arkiverad konversation matchar ”", ["query"], "”."],
+  "6d7575ee4022617e": ["Arkiverad ", ["archivedAge"], " · Skapad ", ["createdAge"]],
   "de02a440be900529": "Trådar du arkiverar finns kvar här och kan återställas när som helst.",
   "478049513e5dde48": "Arkivera en tråd",
   "f0e943bdf993c7da": "Från dess meny i sidofältet.",
   "96e36e0333af5535": "Klara trådar",
   "ce399c8daf2eb57c": "Rensad från Klara.",
-  "5792186af998d39a": [
-    "Arkiverad ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · Skapad ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "71b051cc106b540c": [
     [
       "count",
@@ -18274,8 +18318,8 @@
   "e466d65f3252de93": ["Kunde inte uppdatera ", ["provider"]],
   "f3d22b20bb1626fd": "Leverantörens uppdateringskommando kunde inte startas.",
   "bf8dc75bfb03ff52": "Kunde inte uppdatera leverantörsinstansen",
-  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den T3 Code-version som den här miljön kör.",
   "1e152e52e1854268": "Miljön stöder inte den här inställningen. Uppdatera T3 Code där.",
+  "16cd2351d95d9dbc": "Den här inställningen finns inte längre i den T3 Code-version som den här miljön kör.",
   "169deb753849aaea": ["Ta bort leverantörsinstansen ", ["provider"], "?"],
   "c7cbf68c5346e288": "Kunde inte ta bort leverantörsinstansen",
   "e2b388715f77b641": "Leverantören togs bort, men hanterade filer finns kvar",
@@ -20927,6 +20971,48 @@
   "dc4980666a27677e": "Alla språk",
   "111dbc8f88feacff": "Inga språk matchar.",
   "003aa9115365f752": "Sortera efter",
+  "c2818e69611ccd06": "Återställ matchande",
+  "b911f04e332aef0a": "Återställ alla",
+  "966ddbc7bd0edd71": "Ta bort matchande",
+  "c18e249e86636782": "Ta bort alla",
+  "6120fadc4f159a1a": [
+    "Lyckade: ",
+    ["succeeded"],
+    ", Misslyckade: ",
+    ["failed"],
+    ", Avbrutna: ",
+    ["interrupted"],
+    "."
+  ],
+  "e314fe50da6214f2": ["Lyckade: ", ["succeeded"], ", Misslyckade: ", ["failed"], "."],
+  "d3e65595c9d0a8b0": [
+    "Delresultat: Lyckade: ",
+    ["succeeded"],
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Misslyckade: ", ["failed"]]
+      }
+    ],
+    [
+      "interrupted",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Avbrutna: ", ["interrupted"]]
+      }
+    ],
+    ", Oväntade fel: ",
+    ["unexpected"],
+    ", Ej försökta: ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "En eller flera åtgärder för arkiverade trådar misslyckades oväntat.",
+  "839efc519584970f": ["Fel: ", ["messages"]],
+  "81589f3da5468ad4": ["Fel: ", ["messages"], " och ", ["count"], " till"],
   "736406a96ddadcd8": "Endast nedladdade",
   "0b5ab0399461fdbd": "Använd befintlig",
   "790951b4fc82052f": "Testa modell",
@@ -23397,10 +23483,12 @@
   "454bb336dd9f898e": "Tillbaka",
   "0cba1f5dd57f69fe": "Jag förstår",
   "7fb7ec3e37bcad13": "Det gick inte att spara. Försök igen.",
-  "a1cf50ddc345b7f3": "Sök arkiverade trådar",
   "7396d44bd1e6a2d7": "Rensa sökning",
+  "c386bbcf56df9341": "Arkivåtgärden är inte tillgänglig",
+  "90f88689c3b3ed51": "En arkivåtgärd pågår redan",
+  "29f58c4aad45bbe7": "Vänta tills den pågående åtgärden för den arkiverade tråden är klar.",
+  "5b29924940166090": "Det gick inte att bekräfta åtgärden för den arkiverade tråden",
   "17465962a6b31078": "Inga matchande arkiverade trådar",
-  "bf48d23c0e9359d6": "Prova en annan titel, ett annat projekt eller en annan miljö.",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "bfd4ecb7c3b3287e": "Öppna nedladdningssidan",
@@ -23568,11 +23656,11 @@
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
   "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
   "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
-  "1774ab1bf4f8947d": "Delad panelbredd",
-  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
   "b782e83d7a9d58a7": "Använd samma bredd för högerpanelen i varje tråd. När avstängt behåller varje tråd sin egen bredd.",
   "73002d07c97d5cdf": "Återställ delad panelbredd till standard",
   "7617d40445b3d64c": "Använd samma bredd för högerpanelen i varje tråd",
+  "1774ab1bf4f8947d": "Delad panelbredd",
+  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
   "ecc1823f3b7b99dc": [["label"], "-konto för ", ["owner"], " på ", ["host"]],
   "371d90deafc56de4": [["label"], "-konto för ", ["repository"], " på ", ["host"]],
   "54603e12d94d2b7d": [["label"], "-konto · ", ["environment"]],
