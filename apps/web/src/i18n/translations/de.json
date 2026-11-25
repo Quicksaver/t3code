@@ -3170,6 +3170,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " hat eine inkompatible Serverkonfiguration gesendet."],
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
+  "1c09739a7a3b05cc": "Archivierte Threads konnten nicht geladen werden.",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",
   "e8e07f50232cd188": "0 Byte",
   "355422b3b11276a5": [["size"], " KB"],
@@ -9040,6 +9041,7 @@
   "6695b76e97426e7a": "Dadurch wird der Thread aus deinem Bereich „Angeheftet“ entfernt.",
   "705d2c620bd5c963": "Thread gelöscht, aber die Navigation ist fehlgeschlagen",
   "e7948a6f2bea1555": "Archivieren konnte nicht rückgängig gemacht werden",
+  "2031547d8a200722": "Diese Unterhaltung wurde aus dem Archiv entfernt.",
   "99a1e8b0fadf39c2": "Dieser Thread ist der einzige, der mit diesem Worktree verknüpft ist:",
   "82c8341b89d7abbf": "Den Worktree auch löschen?",
   "0ee960d023f87dd9": "Diese Verbindung kann keine Worktrees mehr entfernen.",
@@ -15954,33 +15956,83 @@
   "505798f02721ab9f": "Branch- und Worktree-Steuerelemente nach dem Start eines Threads unter dem Eingabefeld behalten.",
   "ce581268956c79c1": "Kontext im Eingabefeld auf Standard zurücksetzen",
   "b5b841f1f227da08": "Kontext des Eingabefelds in aktiven Threads sichtbar halten",
+  "abe0d04512483c8e": ["Nach ", ["field"], " sortieren"],
+  "6f35dd9e646ba849": ["Nach ", ["field"], " sortieren, aufsteigend"],
+  "dcf508217e10e45c": ["Nach ", ["field"], " sortieren, absteigend"],
+  "48b0eeb520f6ca28": "Archivierte Unterhaltungen suchen",
   "23b9335e655cc1be": "Aus dem Archiv holen",
   "da15b6249d6f5e8c": [["title"], " aus dem Archiv holen"],
   "ac6cda4a07280973": "Thread konnte nicht aus dem Archiv geholt werden",
+  "0dc152758e16aef8": ["Archivierte Unterhaltung „", ["title"], "“ löschen?"],
+  "85b7467f94482413": "Beim Löschen eines Elternthreads werden auch seine Nebenunterhaltungen gelöscht.",
+  "1e509ac15a2471da": [
+    "Passende archivierte Unterhaltungen in „",
+    ["projectName"],
+    "“ wiederherstellen?"
+  ],
+  "5a8dfdbba16e2fd4": [
+    "Alle archivierten Unterhaltungen in „",
+    ["projectName"],
+    "“ wiederherstellen?"
+  ],
+  "ad249ba4e90bd8a3": [
+    "Dadurch ",
+    [
+      "count",
+      "plural",
+      {
+        "one": ["wird ", ["count"], " Unterhaltung"],
+        "other": ["werden ", ["count"], " Unterhaltungen"]
+      }
+    ],
+    " wiederhergestellt."
+  ],
+  "40127601c29d51cf": "Beim Wiederherstellen eines Elternthreads können auch nicht ausgewählte Nebenunterhaltungen wiederhergestellt werden.",
+  "1e47ac9ad305c276": "Archivierte Threads nur teilweise wiederhergestellt",
+  "641613d83fbe5c44": ["Passende archivierte Unterhaltungen in „", ["projectName"], "“ löschen?"],
+  "498197d87fc91a25": ["Alle archivierten Unterhaltungen in „", ["projectName"], "“ löschen?"],
+  "c256532a9af950b2": [
+    "Der Verlauf von ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Unterhaltung"],
+        "other": [["count"], " Unterhaltungen"]
+      }
+    ],
+    " wird dauerhaft gelöscht."
+  ],
+  "53bad907ecedbecc": "Archivierte Threads nur teilweise gelöscht",
+  "0a56369445747129": "Archivaktion für das Projekt fehlgeschlagen",
+  "183fac3cfac186a6": "Erneut versuchen, Archive zu laden",
   "d63271c7d563fbea": "Löschen",
   "a71dbfe78544267d": [["title"], " löschen"],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivierter Thread"],
+        "other": [["count"], " archivierte Threads"]
+      }
+    ]
+  ],
+  "302d07222bb423de": ["Projektaktionen für ", ["project"]],
+  "8e6ec6467774a9ce": "Archiviert",
+  "38fb2ce8e4a64b57": "Erstellt",
+  "ef5fd3138f95f318": "Nicht alle Archive konnten geladen werden",
   "e2bc2d1444889418": "Aktion für archivierten Thread fehlgeschlagen",
   "b248f0d328e78d43": "Archivierte Threads werden geladen",
-  "27c561953cf60eb0": "Archivierte Threads konnten nicht geladen werden",
   "e15dec65e9af7991": "Keine archivierten Threads",
   "d0091af66f464127": "Verbundene Umgebungen werden geprüft.",
+  "8a7e58cd211fd13d": ["Kein Titel einer archivierten Unterhaltung passt zu „", ["query"], "“."],
+  "6d7575ee4022617e": ["Archiviert ", ["archivedAge"], " · Erstellt ", ["createdAge"]],
   "de02a440be900529": "Threads, die du archivierst, bleiben hier und können jederzeit wiederhergestellt werden.",
   "478049513e5dde48": "Einen Thread archivieren",
   "f0e943bdf993c7da": "Über sein Menü in der Seitenleiste.",
   "96e36e0333af5535": "Erledigte Threads",
   "ce399c8daf2eb57c": "Aus „Erledigt“ entfernt.",
-  "5792186af998d39a": [
-    "Archiviert ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · Erstellt ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "71b051cc106b540c": [
     [
       "count",
@@ -18466,8 +18518,8 @@
   "e466d65f3252de93": [["provider"], " konnte nicht aktualisiert werden"],
   "f3d22b20bb1626fd": "Der Update-Befehl des Anbieters konnte nicht gestartet werden.",
   "bf8dc75bfb03ff52": "Anbieterinstanz konnte nicht aktualisiert werden",
-  "16cd2351d95d9dbc": "Diese Einstellung gibt es in der T3 Code-Version dieser Umgebung nicht mehr.",
   "1e152e52e1854268": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere T3 Code dort.",
+  "16cd2351d95d9dbc": "Diese Einstellung gibt es in der T3 Code-Version dieser Umgebung nicht mehr.",
   "169deb753849aaea": ["Die Anbieterinstanz ", ["provider"], " entfernen?"],
   "c7cbf68c5346e288": "Anbieterinstanz konnte nicht gelöscht werden",
   "e2b388715f77b641": "Anbieter gelöscht, aber verwaltete Dateien sind noch vorhanden",
@@ -21119,6 +21171,48 @@
   "dc4980666a27677e": "Alle Sprachen",
   "111dbc8f88feacff": "Keine passenden Sprachen.",
   "003aa9115365f752": "Sortieren nach",
+  "c2818e69611ccd06": "Passende wiederherstellen",
+  "b911f04e332aef0a": "Alle wiederherstellen",
+  "966ddbc7bd0edd71": "Passende löschen",
+  "c18e249e86636782": "Alle löschen",
+  "6120fadc4f159a1a": [
+    "Erfolgreich: ",
+    ["succeeded"],
+    ", Fehlgeschlagen: ",
+    ["failed"],
+    ", Unterbrochen: ",
+    ["interrupted"],
+    "."
+  ],
+  "e314fe50da6214f2": ["Erfolgreich: ", ["succeeded"], ", Fehlgeschlagen: ", ["failed"], "."],
+  "d3e65595c9d0a8b0": [
+    "Teilergebnis: Erfolgreich: ",
+    ["succeeded"],
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Fehlgeschlagen: ", ["failed"]]
+      }
+    ],
+    [
+      "interrupted",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Unterbrochen: ", ["interrupted"]]
+      }
+    ],
+    ", Unerwartet fehlgeschlagen: ",
+    ["unexpected"],
+    ", Nicht versucht: ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "Mindestens eine Aktion für archivierte Threads ist unerwartet fehlgeschlagen.",
+  "839efc519584970f": ["Fehler: ", ["messages"]],
+  "81589f3da5468ad4": ["Fehler: ", ["messages"], " und ", ["count"], " weitere"],
   "736406a96ddadcd8": "Nur heruntergeladene",
   "0b5ab0399461fdbd": "Vorhandenes verwenden",
   "790951b4fc82052f": "Modell testen",
@@ -23635,10 +23729,12 @@
   "454bb336dd9f898e": "Zurück",
   "0cba1f5dd57f69fe": "Verstanden",
   "7fb7ec3e37bcad13": "Speichern fehlgeschlagen. Versuch es noch einmal.",
-  "a1cf50ddc345b7f3": "Archivierte Threads durchsuchen",
   "7396d44bd1e6a2d7": "Suche leeren",
+  "c386bbcf56df9341": "Archivaktion nicht verfügbar",
+  "90f88689c3b3ed51": "Archivaktion läuft bereits",
+  "29f58c4aad45bbe7": "Warte, bis die laufende Aktion für den archivierten Thread abgeschlossen ist.",
+  "5b29924940166090": "Bestätigung für archivierten Thread fehlgeschlagen",
   "17465962a6b31078": "Keine passenden archivierten Threads",
-  "bf48d23c0e9359d6": "Versuch einen anderen Titel, ein anderes Projekt oder eine andere Umgebung.",
   "50423d47fe8e463f": "Diese Kopie kann keine Updates installieren. Starte das AppImage direkt oder installiere unter Ubuntu oder Debian das .deb-Paket.",
   "c38ec1ad5100c82e": "Manuelles Update erforderlich",
   "bfd4ecb7c3b3287e": "Downloads öffnen",
@@ -23806,11 +23902,11 @@
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",
   "215ec8bfe5df602c": "Die Skill-Anweisungen werden noch in diese Nachricht eingefügt.",
   "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen.",
-  "1774ab1bf4f8947d": "Gemeinsame Panelbreite",
-  "0a29678f5952bd2d": "rechts Seite Panel Diff Änderungen Browser Größe anpassen alle jeder Threads",
   "b782e83d7a9d58a7": "In jedem Thread dieselbe Breite für das rechte Panel verwenden. Wenn deaktiviert, behält jeder Thread seine eigene Breite.",
   "73002d07c97d5cdf": "Gemeinsame Panelbreite auf Standard zurücksetzen",
   "7617d40445b3d64c": "In jedem Thread dieselbe Breite für das rechte Panel verwenden",
+  "1774ab1bf4f8947d": "Gemeinsame Panelbreite",
+  "0a29678f5952bd2d": "rechts Seite Panel Diff Änderungen Browser Größe anpassen alle jeder Threads",
   "ecc1823f3b7b99dc": [["label"], " Konto für ", ["owner"], " auf ", ["host"]],
   "371d90deafc56de4": [["label"], " Konto für ", ["repository"], " auf ", ["host"]],
   "54603e12d94d2b7d": [["label"], " Konto · ", ["environment"]],

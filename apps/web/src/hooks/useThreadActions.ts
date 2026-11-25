@@ -29,7 +29,6 @@ import { type M, getMessages, useMessages, msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
-import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -46,7 +45,7 @@ import {
   readArchivedThreadShells,
   refreshArchivedThreadsForEnvironment,
 } from "../lib/archivedThreadsState";
-import { releaseComposerDraftUploads } from "../lib/composerDraftUploads";
+import { permanentlyDiscardComposerDraft } from "../lib/composerDraftUploads";
 import { announce } from "../lib/announce";
 import { readLocalApi } from "../localApi";
 import {
@@ -421,10 +420,6 @@ export function useThreadActions() {
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
-  const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
-  const clearProjectDraftThreadById = useComposerDraftStore(
-    (store) => store.clearProjectDraftThreadById,
-  );
   const clearTerminalUiState = useTerminalUiStateStore((state) => state.clearTerminalUiState);
   const markThreadVisited = useUiStateStore((state) => state.markThreadVisited);
   const router = useRouter();
@@ -533,15 +528,21 @@ export function useThreadActions() {
 
   const deleteThread = async (
     target: ScopedThreadRef,
-    opts: { deletedThreadKeys?: ReadonlySet<string> } = {},
+    opts: {
+      deletedThreadKeys?: ReadonlySet<string>;
+      archive?: { deleteBlocked: (ref: ScopedThreadRef) => boolean };
+    } = {},
   ) => {
     const permissionFailure = threadOperationFailure(target, m);
     if (permissionFailure) return permissionFailure;
-    const liveResolved = resolveThreadTarget(target);
+    const leftArchive = () =>
+      AsyncResult.failure(Cause.fail(new Error(m(msg("This conversation has left Archive.")))));
+    const liveResolved = opts.archive ? null : resolveThreadTarget(target);
     const archivedThread = liveResolved === null ? readArchivedThreadShell(target) : null;
     const resolved =
       liveResolved ?? (archivedThread ? { thread: archivedThread, threadRef: target } : null);
     if (!resolved) {
+      if (opts.archive) return leftArchive();
       let threads = readEnvironmentThreadRefs(target.environmentId).flatMap((ref) => {
         const shell = readThreadShell(ref);
         return shell === null ? [] : [{ id: shell.id, lineage: shell.lineage }];
@@ -570,8 +571,7 @@ export function useThreadActions() {
             )
             .map((entry) => scopeThreadRef(target.environmentId, entry.id)),
         ]) {
-          releaseComposerDraftUploads(ref);
-          clearComposerDraftForThread(ref);
+          permanentlyDiscardComposerDraft(ref);
           removeThreadDetailsExpanded(ref);
         }
         expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
@@ -617,7 +617,8 @@ export function useThreadActions() {
       .get(environmentServerConfigsAtom)
       .get(threadRef.environmentId);
     const family =
-      environmentConfig?.shellThreadFamilies === true && thread.worktreePath !== null
+      environmentConfig?.shellThreadFamilies === true &&
+      (opts.archive || thread.worktreePath !== null)
         ? await loadThreadFamily({
             environmentId: threadRef.environmentId,
             input: { threadId: threadRef.threadId },
@@ -744,13 +745,15 @@ export function useThreadActions() {
       shouldDeleteWorktree = confirmationResult.value;
     }
 
-    if (thread.runtime !== null) {
+    if (!opts.archive && thread.runtime !== null) {
       await stopThreadSession({
         environmentId: threadRef.environmentId,
         input: { threadId: threadRef.threadId },
       });
     }
 
+    // The thread may have been restored elsewhere during the worktree prompt.
+    if (opts.archive?.deleteBlocked(target)) return leftArchive();
     const deletedThreadIds = deletedIds ?? new Set<ThreadId>();
     const currentRouteThreadRef = getCurrentRouteThreadRef();
     const shouldNavigateToFallback =
@@ -778,9 +781,8 @@ export function useThreadActions() {
       return deleteResult;
     }
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
-    refreshArchivedThreadsForEnvironment(threadRef.environmentId);
-    releaseComposerDraftUploads(threadRef);
-    clearComposerDraftForThread(threadRef);
+    if (!opts.archive) refreshArchivedThreadsForEnvironment(threadRef.environmentId);
+    permanentlyDiscardComposerDraft(threadRef);
     // The server deletes the thread's side chats with it.
     const cleanedSideChats = new Set<ThreadId>();
     for (const entry of entries) {
@@ -793,14 +795,9 @@ export function useThreadActions() {
       }
       cleanedSideChats.add(entry.id);
       const sideChatRef = scopeThreadRef(threadRef.environmentId, entry.id);
-      releaseComposerDraftUploads(sideChatRef);
-      clearComposerDraftForThread(sideChatRef);
+      permanentlyDiscardComposerDraft(sideChatRef);
       removeThreadDetailsExpanded(sideChatRef);
     }
-    clearProjectDraftThreadById(
-      scopeProjectRef(threadRef.environmentId, thread.projectId),
-      threadRef,
-    );
     clearTerminalUiState(threadRef);
     clearDeletedThreadPanelState(threadRef);
 

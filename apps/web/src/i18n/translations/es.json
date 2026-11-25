@@ -3136,6 +3136,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " envió una configuración del servidor incompatible."],
   "e64a058cde21bcdc": "Actualiza el cliente y el servidor a versiones compatibles.",
+  "1c09739a7a3b05cc": "No se pudieron cargar los hilos archivados.",
   "2682ac8c9cb59733": "Error al subir. Toca para reintentar.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -8948,6 +8949,7 @@
   "6695b76e97426e7a": "Esto sacará el hilo de tu sección de fijados.",
   "705d2c620bd5c963": "Hilo eliminado, pero falló la navegación",
   "e7948a6f2bea1555": "No se pudo deshacer el archivado",
+  "2031547d8a200722": "Esta conversación se ha retirado del archivo.",
   "99a1e8b0fadf39c2": "Este hilo es el único vinculado a este worktree:",
   "82c8341b89d7abbf": "¿Eliminar también el worktree?",
   "0ee960d023f87dd9": "Esta conexión ya no puede quitar worktrees.",
@@ -15884,33 +15886,87 @@
   "505798f02721ab9f": "Mantén los controles de rama y worktree debajo del cuadro de mensaje después de que empiece un hilo.",
   "ce581268956c79c1": "Restablecer el contexto del cuadro de mensaje al valor predeterminado",
   "b5b841f1f227da08": "Mantener visible el contexto del cuadro de mensaje en los hilos activos",
+  "abe0d04512483c8e": ["Ordenar por ", ["field"]],
+  "6f35dd9e646ba849": ["Ordenar por ", ["field"], ", ascendente"],
+  "dcf508217e10e45c": ["Ordenar por ", ["field"], ", descendente"],
+  "48b0eeb520f6ca28": "Buscar conversaciones archivadas",
   "23b9335e655cc1be": "Desarchivar",
   "da15b6249d6f5e8c": ["Desarchivar ", ["title"]],
   "ac6cda4a07280973": "No se pudo desarchivar el hilo",
+  "0dc152758e16aef8": ["¿Eliminar la conversación archivada «", ["title"], "»?"],
+  "85b7467f94482413": "Eliminar un hilo principal también elimina sus chats laterales.",
+  "1e509ac15a2471da": [
+    "¿Restaurar las conversaciones archivadas que coinciden en «",
+    ["projectName"],
+    "»?"
+  ],
+  "5a8dfdbba16e2fd4": [
+    "¿Restaurar todas las conversaciones archivadas en «",
+    ["projectName"],
+    "»?"
+  ],
+  "ad249ba4e90bd8a3": [
+    "Se restaurarán ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversación"],
+        "other": [["count"], " conversaciones"]
+      }
+    ],
+    "."
+  ],
+  "40127601c29d51cf": "Al restaurar un hilo principal también se pueden restaurar chats laterales que no estén seleccionados.",
+  "1e47ac9ad305c276": "No se restauraron todos los hilos archivados",
+  "641613d83fbe5c44": [
+    "¿Eliminar las conversaciones archivadas que coinciden en «",
+    ["projectName"],
+    "»?"
+  ],
+  "498197d87fc91a25": ["¿Eliminar todas las conversaciones archivadas en «", ["projectName"], "»?"],
+  "c256532a9af950b2": [
+    "Se borrará permanentemente el historial de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversación"],
+        "other": [["count"], " conversaciones"]
+      }
+    ],
+    "."
+  ],
+  "53bad907ecedbecc": "No se eliminaron todos los hilos archivados",
+  "0a56369445747129": "Falló la acción de archivo del proyecto",
+  "183fac3cfac186a6": "Volver a intentar cargar los archivos",
   "d63271c7d563fbea": "Eliminar",
   "a71dbfe78544267d": ["Eliminar ", ["title"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hilo archivado"],
+        "other": [["count"], " hilos archivados"]
+      }
+    ]
+  ],
+  "302d07222bb423de": ["Acciones del proyecto ", ["project"]],
+  "8e6ec6467774a9ce": "Archivado",
+  "38fb2ce8e4a64b57": "Creación",
+  "ef5fd3138f95f318": "No se pudieron cargar todos los archivados",
   "e2bc2d1444889418": "Falló la acción sobre el hilo archivado",
   "b248f0d328e78d43": "Cargando hilos archivados",
-  "27c561953cf60eb0": "No se pudieron cargar los hilos archivados",
   "e15dec65e9af7991": "No hay hilos archivados",
   "d0091af66f464127": "Comprobando los entornos conectados.",
+  "8a7e58cd211fd13d": ["Ningún título de conversación archivada coincide con «", ["query"], "»."],
+  "6d7575ee4022617e": ["Archivado ", ["archivedAge"], " · Creado ", ["createdAge"]],
   "de02a440be900529": "Los hilos que archivas siguen aquí y se pueden restaurar en cualquier momento.",
   "478049513e5dde48": "Archiva un hilo",
   "f0e943bdf993c7da": "Desde su menú en la barra lateral.",
   "96e36e0333af5535": "Hilos resueltos",
   "ce399c8daf2eb57c": "Quitado de Resueltos.",
-  "5792186af998d39a": [
-    "Archivado ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · Creado ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "71b051cc106b540c": [
     [
       "count",
@@ -18374,8 +18430,8 @@
   "e466d65f3252de93": ["No se pudo actualizar ", ["provider"]],
   "f3d22b20bb1626fd": "No se pudo iniciar el comando de actualización del proveedor.",
   "bf8dc75bfb03ff52": "No se pudo actualizar la instancia del proveedor",
-  "16cd2351d95d9dbc": "Este ajuste ya no existe en la versión de T3 Code que ejecuta este entorno.",
   "1e152e52e1854268": "Este entorno no admite este ajuste. Actualiza T3 Code en él.",
+  "16cd2351d95d9dbc": "Este ajuste ya no existe en la versión de T3 Code que ejecuta este entorno.",
   "169deb753849aaea": ["¿Quitar la instancia del proveedor ", ["provider"], "?"],
   "c7cbf68c5346e288": "No se pudo eliminar la instancia del proveedor",
   "e2b388715f77b641": "Proveedor eliminado, pero quedan archivos gestionados",
@@ -21026,6 +21082,48 @@
   "dc4980666a27677e": "Todos los idiomas",
   "111dbc8f88feacff": "Ningún idioma coincide.",
   "003aa9115365f752": "Ordenar por",
+  "c2818e69611ccd06": "Restaurar coincidencias",
+  "b911f04e332aef0a": "Restaurar todo",
+  "966ddbc7bd0edd71": "Eliminar coincidencias",
+  "c18e249e86636782": "Eliminar todo",
+  "6120fadc4f159a1a": [
+    "Con éxito: ",
+    ["succeeded"],
+    ", Con error: ",
+    ["failed"],
+    ", Interrumpidas: ",
+    ["interrupted"],
+    "."
+  ],
+  "e314fe50da6214f2": ["Con éxito: ", ["succeeded"], ", Con error: ", ["failed"], "."],
+  "d3e65595c9d0a8b0": [
+    "Resultado parcial: Con éxito: ",
+    ["succeeded"],
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Con error: ", ["failed"]]
+      }
+    ],
+    [
+      "interrupted",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Interrumpidas: ", ["interrupted"]]
+      }
+    ],
+    ", Con errores inesperados: ",
+    ["unexpected"],
+    ", Sin intentar: ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "Una o más acciones sobre hilos archivados fallaron de forma inesperada.",
+  "839efc519584970f": ["Errores: ", ["messages"]],
+  "81589f3da5468ad4": ["Errores: ", ["messages"], " y ", ["count"], " más"],
   "736406a96ddadcd8": "Solo descargados",
   "0b5ab0399461fdbd": "Usar existente",
   "790951b4fc82052f": "Probar modelo",
@@ -23560,10 +23658,12 @@
   "454bb336dd9f898e": "Volver",
   "0cba1f5dd57f69fe": "Entendido",
   "7fb7ec3e37bcad13": "No se pudo guardar. Inténtalo de nuevo.",
-  "a1cf50ddc345b7f3": "Buscar hilos archivados",
   "7396d44bd1e6a2d7": "Borrar búsqueda",
+  "c386bbcf56df9341": "Acción de archivo no disponible",
+  "90f88689c3b3ed51": "Ya hay una acción de archivo en curso",
+  "29f58c4aad45bbe7": "Espera a que termine la acción en curso sobre el hilo archivado.",
+  "5b29924940166090": "No se pudo confirmar la acción del hilo archivado",
   "17465962a6b31078": "No hay hilos archivados que coincidan",
-  "bf48d23c0e9359d6": "Prueba otro título, proyecto o entorno.",
   "50423d47fe8e463f": "Esta copia no puede instalar actualizaciones. Ejecuta la AppImage directamente o instala el paquete .deb en Ubuntu o Debian.",
   "c38ec1ad5100c82e": "Se requiere una actualización manual",
   "bfd4ecb7c3b3287e": "Abrir descargas",
@@ -23735,11 +23835,11 @@
   "c626556267b04869": "No se envió el dictado. Guarda de forma segura o elimina las claves del borrador original y vuelve a enviarlo.",
   "215ec8bfe5df602c": "Aún se están insertando las instrucciones de la habilidad en este mensaje.",
   "3f03e263cdc77407": "Vuelve a enviar cuando aparezcan en el borrador.",
-  "1774ab1bf4f8947d": "Ancho de panel compartido",
-  "0a29678f5952bd2d": "derecho lateral panel diff cambios navegador redimensionar tamaño cada todos hilos",
   "b782e83d7a9d58a7": "Usa un mismo ancho para el panel derecho en todos los hilos. Si está desactivado, cada hilo conserva su propio ancho.",
   "73002d07c97d5cdf": "Restablecer el ancho de panel compartido al valor predeterminado",
   "7617d40445b3d64c": "Usar el mismo ancho del panel derecho en todos los hilos",
+  "1774ab1bf4f8947d": "Ancho de panel compartido",
+  "0a29678f5952bd2d": "derecho lateral panel diff cambios navegador redimensionar tamaño cada todos hilos",
   "ecc1823f3b7b99dc": ["Cuenta de ", ["label"], " para ", ["owner"], " en ", ["host"]],
   "371d90deafc56de4": ["Cuenta de ", ["label"], " para ", ["repository"], " en ", ["host"]],
   "54603e12d94d2b7d": ["Cuenta de ", ["label"], " · ", ["environment"]],

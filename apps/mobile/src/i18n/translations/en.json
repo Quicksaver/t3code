@@ -7497,6 +7497,7 @@
   "7998b80e7bd5c098": [["host"], " sent a server configuration update this client could not read."],
   "0c2ec130fcde3ee4": [["host"], " sent an incompatible server configuration."],
   "e64a058cde21bcdc": "Update the client and server to compatible versions.",
+  "1c09739a7a3b05cc": "Failed to load archived threads.",
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -11015,9 +11016,120 @@
   "25d449961765212f": "Failed to read notification permissions.",
   "e2609c7786505d7f": "Failed to request notification permissions.",
   "6a23e2b2e563f467": "Agent alerts",
+  "84679701ef3295cf": [
+    "Partial outcome: ",
+    ["succeeded"],
+    " succeeded, ",
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [["failed"], " failed, "]
+      }
+    ],
+    [
+      "skipped",
+      "plural",
+      {
+        "=0": "",
+        "other": [["skipped"], " skipped because already in progress, "]
+      }
+    ],
+    ["unexpected"],
+    " failed unexpectedly, ",
+    ["notAttempted"],
+    " not attempted."
+  ],
+  "c1588ce3757409c5": "One or more archived thread actions failed unexpectedly.",
+  "98a17a5b752e3f99": [
+    ["succeeded"],
+    " succeeded, ",
+    ["failed"],
+    " failed, and ",
+    ["skipped"],
+    " skipped because already in progress."
+  ],
+  "03312d348402b22a": [["succeeded"], " succeeded and ", ["failed"], " failed."],
+  "d2e13801b8453dfe": [
+    ["succeeded"],
+    " succeeded and ",
+    ["skipped"],
+    " skipped because already in progress."
+  ],
+  "6d45f0701cda0c20": [["succeeded"], " succeeded."],
+  "839efc519584970f": ["Failures: ", ["messages"]],
+  "81589f3da5468ad4": ["Failures: ", ["messages"], "; ", ["count"], " more"],
+  "85b7467f94482413": "Deleting a parent also deletes its side chats.",
+  "7c6d4a8df5cf8c14": "Unarchive matching archived conversations?",
+  "2aea3b24c02be0b7": "Unarchive all archived conversations?",
+  "1bc1a0e89104e5f5": "Delete matching archived conversations?",
+  "a03ad8ea39cd3f8a": "Delete all archived conversations?",
+  "add3ae1259bf5757": [
+    "Restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation"],
+        "other": [["count"], " conversations"]
+      }
+    ],
+    " from “",
+    ["projectTitle"],
+    "”?"
+  ],
+  "77c9d36359f2e70b": [
+    "Permanently delete ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation"],
+        "other": [["count"], " conversations"]
+      }
+    ],
+    " from “",
+    ["projectTitle"],
+    "”? This also clears their terminal history."
+  ],
+  "40127601c29d51cf": "Restoring a parent may also restore side chats outside the selection.",
+  "23b9335e655cc1be": "Unarchive",
+  "1e47ac9ad305c276": "Archived threads not fully unarchived",
+  "53bad907ecedbecc": "Archived threads not fully deleted",
+  "c386bbcf56df9341": "Archive action unavailable",
+  "90f88689c3b3ed51": "Archive action already in progress",
+  "29f58c4aad45bbe7": "Wait for the current archived thread action to finish.",
   "8483b7ab8af1d10a": "Archived thread options",
+  "83ff8857429daf2b": "Sort archived threads",
+  "66af640bbd59d6c9": "Archived: newest first",
+  "da4ddc2f72d6bc3d": "Archived: oldest first",
+  "716d8c42cb863317": "Created: newest first",
+  "306b22ee8722f3e8": "Created: oldest first",
   "28c0be74dd5fad3b": "Refresh archived threads",
-  "ef5fd3138f95f318": "Could not load every archive",
+  "abe0d04512483c8e": ["Sort by ", ["field"]],
+  "302d07222bb423de": ["Project actions for ", ["project"]],
+  "c2818e69611ccd06": "Unarchive matching",
+  "b911f04e332aef0a": "Unarchive all",
+  "966ddbc7bd0edd71": "Delete matching",
+  "c18e249e86636782": "Delete all",
+  "d6bfde8400d08134": ["Collapse ", ["project"]],
+  "5f78b31df313f6e2": ["Expand ", ["project"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archived thread"],
+        "other": [["count"], " archived threads"]
+      }
+    ]
+  ],
+  "8e6ec6467774a9ce": "Archived",
+  "38fb2ce8e4a64b57": "Created",
+  "d63271c7d563fbea": "Delete",
+  "6d7575ee4022617e": ["Archived ", ["archivedAge"], " · Created ", ["createdAge"]],
+  "003aa9115365f752": "Sort by",
   "26a8e439cedbce61": "Loading archive...",
   "b95d1b796e53bf8f": "Close browser",
   "08155183d8929aa3": "Back",
@@ -11321,6 +11433,7 @@
   "002002033d8524aa": ["“", ["title"], "” will be removed."],
   "1abf6226cbbaa6cb": "Discard",
   "12a912f709be37d3": "The pending task could not be removed.",
+  "2031547d8a200722": "This conversation has left Archive.",
   "6a66deb361123960": "Posting comment",
   "75a44bdd14d5f8f2": "Comment",
   "77a81425efc4d055": "Comment audience",

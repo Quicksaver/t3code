@@ -3165,6 +3165,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " a envoyé une configuration de serveur incompatible."],
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
+  "1c09739a7a3b05cc": "Impossible de charger les fils archivés.",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",
   "355422b3b11276a5": [["size"], " Ko"],
@@ -9004,6 +9005,7 @@
   "6695b76e97426e7a": "Le fil sera retiré de votre section des épinglés.",
   "705d2c620bd5c963": "Fil supprimé, mais la navigation a échoué",
   "e7948a6f2bea1555": "Échec de l’annulation de l’archivage",
+  "2031547d8a200722": "Cette conversation a été retirée des archives.",
   "99a1e8b0fadf39c2": "Ce fil est le seul associé à ce worktree :",
   "82c8341b89d7abbf": "Supprimer aussi le worktree ?",
   "0ee960d023f87dd9": "Cette connexion ne peut plus supprimer de worktrees.",
@@ -15961,33 +15963,91 @@
   "505798f02721ab9f": "Garder les commandes de branche et de worktree sous la zone de saisie une fois le fil démarré.",
   "ce581268956c79c1": "Réinitialiser le contexte de la zone de saisie à la valeur par défaut",
   "b5b841f1f227da08": "Garder le contexte de la zone de saisie visible dans les fils actifs",
+  "abe0d04512483c8e": ["Trier par ", ["field"]],
+  "6f35dd9e646ba849": ["Trier par ", ["field"], ", ordre croissant"],
+  "dcf508217e10e45c": ["Trier par ", ["field"], ", ordre décroissant"],
+  "48b0eeb520f6ca28": "Rechercher dans les conversations archivées",
   "23b9335e655cc1be": "Désarchiver",
   "da15b6249d6f5e8c": ["Désarchiver ", ["title"]],
   "ac6cda4a07280973": "Échec du désarchivage du fil",
+  "0dc152758e16aef8": ["Supprimer la conversation archivée « ", ["title"], " » ?"],
+  "85b7467f94482413": "La suppression d’un fil parent supprime aussi ses discussions secondaires.",
+  "1e509ac15a2471da": [
+    "Désarchiver les conversations correspondantes dans « ",
+    ["projectName"],
+    " » ?"
+  ],
+  "5a8dfdbba16e2fd4": [
+    "Désarchiver toutes les conversations archivées dans « ",
+    ["projectName"],
+    " » ?"
+  ],
+  "ad249ba4e90bd8a3": [
+    "Cette action restaurera ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation"],
+        "other": [["count"], " conversations"]
+      }
+    ],
+    "."
+  ],
+  "40127601c29d51cf": "La restauration d’un fil parent peut aussi restaurer des discussions secondaires hors de la sélection.",
+  "1e47ac9ad305c276": "Certains fils restent archivés",
+  "641613d83fbe5c44": [
+    "Supprimer les conversations archivées correspondantes dans « ",
+    ["projectName"],
+    " » ?"
+  ],
+  "498197d87fc91a25": [
+    "Supprimer toutes les conversations archivées dans « ",
+    ["projectName"],
+    " » ?"
+  ],
+  "c256532a9af950b2": [
+    "L’historique de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversation"],
+        "other": [["count"], " conversations"]
+      }
+    ],
+    " sera définitivement supprimé."
+  ],
+  "53bad907ecedbecc": "Certains fils archivés n’ont pas été supprimés",
+  "0a56369445747129": "Échec de l’action d’archivage du projet",
+  "183fac3cfac186a6": "Réessayer de charger les archives",
   "d63271c7d563fbea": "Supprimer",
   "a71dbfe78544267d": ["Supprimer ", ["title"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil archivé"],
+        "other": [["count"], " fils archivés"]
+      }
+    ]
+  ],
+  "302d07222bb423de": ["Actions du projet ", ["project"]],
+  "8e6ec6467774a9ce": "Archivé",
+  "38fb2ce8e4a64b57": "Création",
+  "ef5fd3138f95f318": "Impossible de charger toutes les archives",
   "e2bc2d1444889418": "Échec de l’action sur le fil archivé",
   "b248f0d328e78d43": "Chargement des fils archivés",
-  "27c561953cf60eb0": "Impossible de charger les fils archivés",
   "e15dec65e9af7991": "Aucun fil archivé",
   "d0091af66f464127": "Vérification des environnements connectés.",
+  "8a7e58cd211fd13d": ["Aucun titre de conversation archivée ne correspond à « ", ["query"], " »."],
+  "6d7575ee4022617e": ["Archivé ", ["archivedAge"], " · Créé ", ["createdAge"]],
   "de02a440be900529": "Les fils que vous archivez restent ici et peuvent être restaurés à tout moment.",
   "478049513e5dde48": "Archiver un fil",
   "f0e943bdf993c7da": "Depuis son menu dans la barre latérale.",
   "96e36e0333af5535": "Fils clos",
   "ce399c8daf2eb57c": "Retiré de Clos.",
-  "5792186af998d39a": [
-    "Archivé ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · Créé ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "71b051cc106b540c": [
     [
       "count",
@@ -18469,8 +18529,8 @@
   "e466d65f3252de93": ["Impossible de mettre à jour ", ["provider"]],
   "f3d22b20bb1626fd": "La commande de mise à jour du fournisseur n’a pas pu démarrer.",
   "bf8dc75bfb03ff52": "Impossible de mettre à jour l’instance du fournisseur",
-  "16cd2351d95d9dbc": "Ce paramètre n'existe plus dans la version de T3 Code de cet environnement.",
   "1e152e52e1854268": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y T3 Code à jour.",
+  "16cd2351d95d9dbc": "Ce paramètre n'existe plus dans la version de T3 Code de cet environnement.",
   "169deb753849aaea": ["Supprimer l’instance du fournisseur ", ["provider"], " ?"],
   "c7cbf68c5346e288": "Impossible de supprimer l’instance du fournisseur",
   "e2b388715f77b641": "Fournisseur supprimé, mais des fichiers gérés restent",
@@ -21153,6 +21213,48 @@
   "dc4980666a27677e": "Toutes les langues",
   "111dbc8f88feacff": "Aucune langue ne correspond.",
   "003aa9115365f752": "Trier par",
+  "c2818e69611ccd06": "Désarchiver les résultats",
+  "b911f04e332aef0a": "Tout désarchiver",
+  "966ddbc7bd0edd71": "Supprimer les résultats",
+  "c18e249e86636782": "Tout supprimer",
+  "6120fadc4f159a1a": [
+    "Réussites : ",
+    ["succeeded"],
+    ", Échecs : ",
+    ["failed"],
+    ", Interruptions : ",
+    ["interrupted"],
+    "."
+  ],
+  "e314fe50da6214f2": ["Réussites : ", ["succeeded"], ", Échecs : ", ["failed"], "."],
+  "d3e65595c9d0a8b0": [
+    "Résultat partiel : Réussites : ",
+    ["succeeded"],
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Échecs : ", ["failed"]]
+      }
+    ],
+    [
+      "interrupted",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Interruptions : ", ["interrupted"]]
+      }
+    ],
+    ", Échecs inattendus : ",
+    ["unexpected"],
+    ", Actions non tentées : ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "Une ou plusieurs actions sur les fils archivés ont échoué de façon inattendue.",
+  "839efc519584970f": ["Échecs : ", ["messages"]],
+  "81589f3da5468ad4": ["Échecs : ", ["messages"], " et ", ["count"], " autres"],
   "736406a96ddadcd8": "Téléchargés uniquement",
   "0b5ab0399461fdbd": "Utiliser l’existant",
   "790951b4fc82052f": "Tester le modèle",
@@ -23668,10 +23770,12 @@
   "454bb336dd9f898e": "Retour",
   "0cba1f5dd57f69fe": "J’ai compris",
   "7fb7ec3e37bcad13": "Impossible d’enregistrer. Réessayez.",
-  "a1cf50ddc345b7f3": "Rechercher dans les fils archivés",
   "7396d44bd1e6a2d7": "Effacer la recherche",
+  "c386bbcf56df9341": "Action d’archivage indisponible",
+  "90f88689c3b3ed51": "Une action d’archivage est déjà en cours",
+  "29f58c4aad45bbe7": "Attendez la fin de l’action en cours sur le fil archivé.",
+  "5b29924940166090": "Échec de la confirmation de l’action sur le fil archivé",
   "17465962a6b31078": "Aucun fil archivé correspondant",
-  "bf48d23c0e9359d6": "Essayez un autre titre, projet ou environnement.",
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "c38ec1ad5100c82e": "Mise à jour manuelle requise",
   "bfd4ecb7c3b3287e": "Voir les téléchargements",
@@ -23843,11 +23947,11 @@
   "c626556267b04869": "La dictée n’a pas été envoyée. Sécurisez ou retirez les clés du brouillon d’origine, puis renvoyez-le.",
   "215ec8bfe5df602c": "Insertion des instructions de la compétence dans ce message en cours.",
   "3f03e263cdc77407": "Renvoyez quand elles apparaissent dans le brouillon.",
-  "1774ab1bf4f8947d": "Largeur de panneau partagée",
-  "0a29678f5952bd2d": "droite latéral panneau diff modifications navigateur redimensionner taille chaque tous fils",
   "b782e83d7a9d58a7": "Utilise la même largeur de panneau de droite dans chaque fil. Si désactivé, chaque fil conserve sa propre largeur.",
   "73002d07c97d5cdf": "Réinitialiser la largeur de panneau partagée à la valeur par défaut",
   "7617d40445b3d64c": "Utiliser la même largeur de panneau de droite dans chaque fil",
+  "1774ab1bf4f8947d": "Largeur de panneau partagée",
+  "0a29678f5952bd2d": "droite latéral panneau diff modifications navigateur redimensionner taille chaque tous fils",
   "ecc1823f3b7b99dc": ["Compte ", ["label"], " pour ", ["owner"], " sur ", ["host"]],
   "371d90deafc56de4": ["Compte ", ["label"], " pour ", ["repository"], " sur ", ["host"]],
   "54603e12d94d2b7d": ["Compte ", ["label"], " · ", ["environment"]],

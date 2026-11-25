@@ -3784,6 +3784,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " wysłał niezgodną konfigurację serwera."],
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
+  "1c09739a7a3b05cc": "Nie udało się wczytać zarchiwizowanych wątków.",
   "2682ac8c9cb59733": "Nie udało się przesłać. Dotknij, aby spróbować ponownie.",
   "e8e07f50232cd188": "0 bajtów",
   "355422b3b11276a5": [["size"], " KB"],
@@ -9911,6 +9912,7 @@
   "6695b76e97426e7a": "To przeniesie wątek poza sekcję przypiętych.",
   "705d2c620bd5c963": "Wątek usunięty, ale nawigacja nie powiodła się",
   "e7948a6f2bea1555": "Nie udało się cofnąć archiwizacji",
+  "2031547d8a200722": "Tej rozmowy nie ma już w archiwum.",
   "99a1e8b0fadf39c2": "Ten wątek jest jedynym powiązanym z tym worktree:",
   "82c8341b89d7abbf": "Usunąć również worktree?",
   "0ee960d023f87dd9": "To połączenie nie może już usuwać worktree.",
@@ -17268,33 +17270,71 @@
   "505798f02721ab9f": "Utrzymuj kontrolki gałęzi i worktreea pod edytorem po rozpoczęciu wątku.",
   "ce581268956c79c1": "Przywróć domyślny kontekst edytora",
   "b5b841f1f227da08": "Utrzymuj widoczny kontekst edytora w aktywnych wątkach",
+  "abe0d04512483c8e": ["Sortuj według: ", ["field"]],
+  "6f35dd9e646ba849": ["Sortuj rosnąco według: ", ["field"]],
+  "dcf508217e10e45c": ["Sortuj malejąco według: ", ["field"]],
+  "48b0eeb520f6ca28": "Szukaj zarchiwizowanych rozmów",
   "23b9335e655cc1be": "Przywróć z archiwum",
   "da15b6249d6f5e8c": ["Przywróć ", ["title"], " z archiwum"],
   "ac6cda4a07280973": "Nie udało się przywrócić wątku z archiwum",
+  "0dc152758e16aef8": ["Usunąć zarchiwizowaną rozmowę „", ["title"], "”?"],
+  "85b7467f94482413": "Usunięcie wątku nadrzędnego usuwa też jego czaty boczne.",
+  "1e509ac15a2471da": ["Przywrócić pasujące rozmowy z archiwum projektu „", ["projectName"], "”?"],
+  "5a8dfdbba16e2fd4": ["Przywrócić wszystkie rozmowy z archiwum projektu „", ["projectName"], "”?"],
+  "ad249ba4e90bd8a3": [
+    "Z archiwum zostanie przywrócona następująca liczba rozmów: ",
+    ["count"],
+    "."
+  ],
+  "40127601c29d51cf": "Przywrócenie wątku nadrzędnego z archiwum może też przywrócić czaty boczne spoza wybranych rozmów.",
+  "1e47ac9ad305c276": "Nie udało się przywrócić wszystkich wątków z archiwum",
+  "641613d83fbe5c44": [
+    "Usunąć pasujące zarchiwizowane rozmowy w projekcie „",
+    ["projectName"],
+    "”?"
+  ],
+  "498197d87fc91a25": [
+    "Usunąć wszystkie zarchiwizowane rozmowy w projekcie „",
+    ["projectName"],
+    "”?"
+  ],
+  "c256532a9af950b2": [
+    "Historia zostanie trwale usunięta dla następującej liczby rozmów: ",
+    ["count"],
+    "."
+  ],
+  "53bad907ecedbecc": "Nie udało się usunąć wszystkich zarchiwizowanych wątków",
+  "0a56369445747129": "Nie udało się wykonać działania w archiwum projektu",
+  "183fac3cfac186a6": "Spróbuj ponownie wczytać archiwa",
   "d63271c7d563fbea": "Usuń",
   "a71dbfe78544267d": ["Usuń ", ["title"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zarchiwizowany wątek"],
+        "few": [["count"], " zarchiwizowane wątki"],
+        "many": [["count"], " zarchiwizowanych wątków"],
+        "other": [["count"], " zarchiwizowanego wątku"]
+      }
+    ]
+  ],
+  "302d07222bb423de": ["Działania projektu ", ["project"]],
+  "8e6ec6467774a9ce": "Zarchiwizowano",
+  "38fb2ce8e4a64b57": "Utworzono",
+  "ef5fd3138f95f318": "Nie udało się wczytać wszystkich archiwów",
   "e2bc2d1444889418": "Akcja na zarchiwizowanym wątku nie powiodła się",
   "b248f0d328e78d43": "Wczytywanie zarchiwizowanych wątków",
-  "27c561953cf60eb0": "Nie udało się wczytać zarchiwizowanych wątków",
   "e15dec65e9af7991": "Brak zarchiwizowanych wątków",
   "d0091af66f464127": "Sprawdzanie połączonych środowisk.",
+  "8a7e58cd211fd13d": ["Tytuły zarchiwizowanych rozmów nie pasują do zapytania „", ["query"], "”."],
+  "6d7575ee4022617e": ["Zarchiwizowano ", ["archivedAge"], " · Utworzono ", ["createdAge"]],
   "de02a440be900529": "Zarchiwizowane wątki pozostają tutaj i można je przywrócić w dowolnym momencie.",
   "478049513e5dde48": "Zarchiwizuj wątek",
   "f0e943bdf993c7da": "Z jego menu na pasku bocznym.",
   "96e36e0333af5535": "Dokończone wątki",
   "ce399c8daf2eb57c": "Usunięte z Dokończonych.",
-  "5792186af998d39a": [
-    "Zarchiwizowano ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · Utworzono ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
   "71b051cc106b540c": [
     [
       "count",
@@ -19848,8 +19888,8 @@
   "e466d65f3252de93": ["Nie udało się zaktualizować ", ["provider"]],
   "f3d22b20bb1626fd": "Nie udało się uruchomić polecenia aktualizacji dostawcy.",
   "bf8dc75bfb03ff52": "Nie udało się zaktualizować instancji dostawcy",
-  "16cd2351d95d9dbc": "To ustawienie nie istnieje już w wersji T3 Code działającej w tym środowisku.",
   "1e152e52e1854268": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim T3 Code.",
+  "16cd2351d95d9dbc": "To ustawienie nie istnieje już w wersji T3 Code działającej w tym środowisku.",
   "169deb753849aaea": ["Usunąć instancję dostawcy ", ["provider"], "?"],
   "c7cbf68c5346e288": "Nie udało się usunąć instancji dostawcy",
   "e2b388715f77b641": "Dostawca usunięty, ale zarządzane pliki pozostały",
@@ -22579,6 +22619,49 @@
   "dc4980666a27677e": "Wszystkie języki",
   "111dbc8f88feacff": "Brak pasujących języków.",
   "003aa9115365f752": "Sortuj według",
+  "c2818e69611ccd06": "Przywróć pasujące z archiwum",
+  "b911f04e332aef0a": "Przywróć wszystkie z archiwum",
+  "966ddbc7bd0edd71": "Usuń pasujące",
+  "c18e249e86636782": "Usuń wszystkie",
+  "6120fadc4f159a1a": [
+    "Ukończone: ",
+    ["succeeded"],
+    ", nieudane: ",
+    ["failed"],
+    ", przerwane: ",
+    ["interrupted"],
+    "."
+  ],
+  "e314fe50da6214f2": ["Ukończone: ", ["succeeded"], ", nieudane: ", ["failed"], "."],
+  "d3e65595c9d0a8b0": [
+    "Częściowy wynik: ukończone: ",
+    ["succeeded"],
+    ", ",
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": ["nieudane: ", ["failed"], ", "]
+      }
+    ],
+    [
+      "interrupted",
+      "plural",
+      {
+        "=0": "",
+        "other": ["przerwane: ", ["interrupted"], ", "]
+      }
+    ],
+    "nieoczekiwane błędy: ",
+    ["unexpected"],
+    ", bez próby: ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "Co najmniej jedno działanie na zarchiwizowanym wątku zakończyło się nieoczekiwanym błędem.",
+  "839efc519584970f": ["Błędy: ", ["messages"]],
+  "81589f3da5468ad4": ["Błędy: ", ["messages"], " i jeszcze ", ["count"]],
   "736406a96ddadcd8": "Tylko pobrane",
   "0b5ab0399461fdbd": "Użyj istniejącego",
   "790951b4fc82052f": "Przetestuj model",
@@ -25243,10 +25326,12 @@
   "454bb336dd9f898e": "Wróć",
   "0cba1f5dd57f69fe": "Rozumiem",
   "7fb7ec3e37bcad13": "Nie udało się zapisać. Spróbuj ponownie.",
-  "a1cf50ddc345b7f3": "Przeszukaj zarchiwizowane wątki",
   "7396d44bd1e6a2d7": "Wyczyść wyszukiwanie",
+  "c386bbcf56df9341": "Działanie w archiwum jest niedostępne",
+  "90f88689c3b3ed51": "Działanie w archiwum jest już w toku",
+  "29f58c4aad45bbe7": "Poczekaj na zakończenie bieżącego działania na zarchiwizowanym wątku.",
+  "5b29924940166090": "Nie udało się potwierdzić działania na zarchiwizowanym wątku",
   "17465962a6b31078": "Brak pasujących zarchiwizowanych wątków",
-  "bf48d23c0e9359d6": "Spróbuj innego tytułu, projektu albo środowiska.",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "bfd4ecb7c3b3287e": "Otwórz stronę pobierania",
@@ -25438,11 +25523,11 @@
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
   "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
-  "1774ab1bf4f8947d": "Wspólna szerokość panelu",
-  "0a29678f5952bd2d": "prawy boczny panel diff zmiany przeglądarka zmiana rozmiaru rozmiar każdy wszystkie wątki",
   "b782e83d7a9d58a7": "Używaj jednej szerokości prawego panelu w każdym wątku. Po wyłączeniu każdy wątek zachowuje własną szerokość.",
   "73002d07c97d5cdf": "Przywróć domyślną wspólną szerokość panelu",
   "7617d40445b3d64c": "Używaj tej samej szerokości prawego panelu w każdym wątku",
+  "1774ab1bf4f8947d": "Wspólna szerokość panelu",
+  "0a29678f5952bd2d": "prawy boczny panel diff zmiany przeglądarka zmiana rozmiaru rozmiar każdy wszystkie wątki",
   "ecc1823f3b7b99dc": ["Konto ", ["label"], " dla ", ["owner"], " na ", ["host"]],
   "371d90deafc56de4": ["Konto ", ["label"], " dla ", ["repository"], " na ", ["host"]],
   "54603e12d94d2b7d": ["Konto ", ["label"], " · ", ["environment"]],

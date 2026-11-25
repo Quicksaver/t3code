@@ -7624,6 +7624,7 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " enviou uma configuração de servidor incompatível."],
   "e64a058cde21bcdc": "Atualize o cliente e o servidor para versões compatíveis.",
+  "1c09739a7a3b05cc": "Não foi possível carregar as conversas arquivadas.",
   "2682ac8c9cb59733": "Falha no envio. Toque para tentar novamente.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -11205,9 +11206,122 @@
   "25d449961765212f": "Falha ao ler as permissões de notificação.",
   "e2609c7786505d7f": "Falha ao solicitar as permissões de notificação.",
   "6a23e2b2e563f467": "Alertas de agentes",
+  "84679701ef3295cf": [
+    "Resultado parcial: Concluídas: ",
+    ["succeeded"],
+    [
+      "failed",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Com falha: ", ["failed"]]
+      }
+    ],
+    [
+      "skipped",
+      "plural",
+      {
+        "=0": "",
+        "other": [", Ignoradas por já estarem em andamento: ", ["skipped"]]
+      }
+    ],
+    ", Com falha inesperada: ",
+    ["unexpected"],
+    ", Sem tentativa: ",
+    ["notAttempted"],
+    "."
+  ],
+  "c1588ce3757409c5": "Uma ou mais ações em conversas arquivadas falharam inesperadamente.",
+  "98a17a5b752e3f99": [
+    "Concluídas: ",
+    ["succeeded"],
+    ", Com falha: ",
+    ["failed"],
+    ", Ignoradas por já estarem em andamento: ",
+    ["skipped"],
+    "."
+  ],
+  "03312d348402b22a": ["Concluídas: ", ["succeeded"], ", Com falha: ", ["failed"], "."],
+  "d2e13801b8453dfe": [
+    "Concluídas: ",
+    ["succeeded"],
+    ", Ignoradas por já estarem em andamento: ",
+    ["skipped"],
+    "."
+  ],
+  "6d45f0701cda0c20": ["Concluídas: ", ["succeeded"], "."],
+  "839efc519584970f": ["Falhas: ", ["messages"]],
+  "81589f3da5468ad4": ["Falhas: ", ["messages"], " e mais ", ["count"]],
+  "85b7467f94482413": "Excluir uma conversa principal também exclui suas conversas paralelas.",
+  "7c6d4a8df5cf8c14": "Desarquivar as conversas correspondentes?",
+  "2aea3b24c02be0b7": "Desarquivar todas as conversas arquivadas?",
+  "1bc1a0e89104e5f5": "Excluir as conversas arquivadas correspondentes?",
+  "a03ad8ea39cd3f8a": "Excluir todas as conversas arquivadas?",
+  "add3ae1259bf5757": [
+    "Restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversa"],
+        "other": [["count"], " conversas"]
+      }
+    ],
+    " de “",
+    ["projectTitle"],
+    "”?"
+  ],
+  "77c9d36359f2e70b": [
+    "Excluir permanentemente ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversa"],
+        "other": [["count"], " conversas"]
+      }
+    ],
+    " de “",
+    ["projectTitle"],
+    "”? O histórico do terminal também será apagado."
+  ],
+  "40127601c29d51cf": "Restaurar uma conversa principal também pode restaurar conversas paralelas fora da seleção.",
+  "23b9335e655cc1be": "Desarquivar",
+  "1e47ac9ad305c276": "Algumas conversas continuam arquivadas",
+  "53bad907ecedbecc": "Algumas conversas arquivadas não foram excluídas",
+  "c386bbcf56df9341": "Ação do arquivo indisponível",
+  "90f88689c3b3ed51": "Já há uma ação do arquivo em andamento",
+  "29f58c4aad45bbe7": "Aguarde o término da ação em andamento na conversa arquivada.",
   "8483b7ab8af1d10a": "Opções de threads arquivadas",
+  "83ff8857429daf2b": "Ordenar conversas arquivadas",
+  "66af640bbd59d6c9": "Arquivamento: mais recentes primeiro",
+  "da4ddc2f72d6bc3d": "Arquivamento: mais antigas primeiro",
+  "716d8c42cb863317": "Criação: mais recentes primeiro",
+  "306b22ee8722f3e8": "Criação: mais antigas primeiro",
   "28c0be74dd5fad3b": "Atualizar threads arquivadas",
-  "ef5fd3138f95f318": "Não foi possível carregar todos os arquivos",
+  "abe0d04512483c8e": ["Ordenar por ", ["field"]],
+  "302d07222bb423de": ["Ações do projeto ", ["project"]],
+  "c2818e69611ccd06": "Desarquivar correspondentes",
+  "b911f04e332aef0a": "Desarquivar todas",
+  "966ddbc7bd0edd71": "Excluir correspondentes",
+  "c18e249e86636782": "Excluir todas",
+  "d6bfde8400d08134": ["Recolher ", ["project"]],
+  "5f78b31df313f6e2": ["Expandir ", ["project"]],
+  "23f2b7091d1bd769": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conversa arquivada"],
+        "other": [["count"], " conversas arquivadas"]
+      }
+    ]
+  ],
+  "8e6ec6467774a9ce": "Arquivado",
+  "38fb2ce8e4a64b57": "Criação",
+  "d63271c7d563fbea": "Excluir",
+  "6d7575ee4022617e": ["Arquivada ", ["archivedAge"], " · Criada ", ["createdAge"]],
+  "003aa9115365f752": "Ordenar por",
   "26a8e439cedbce61": "Carregando arquivados...",
   "b95d1b796e53bf8f": "Fechar navegador",
   "08155183d8929aa3": "Voltar",
@@ -11515,6 +11629,7 @@
   "002002033d8524aa": ["“", ["title"], "” será removido."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "Não foi possível remover a tarefa pendente.",
+  "2031547d8a200722": "Esta conversa foi removida do arquivo.",
   "6a66deb361123960": "Publicando comentário",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidade do comentário",
