@@ -931,7 +931,7 @@ Origin retains `fix/desktop-human-background-screenshots` at the final maintaine
 
 ## Detachable Panels
 
-**Worktree branch:** `feat/detachable-panels` at `642d1694a0` above `base/main`, with tracking intentionally unset.
+**Worktree branch:** `feat/detachable-panels` at `94330725cf` above `base/main`, with tracking intentionally unset.
 
 ### Ownership and movement
 
@@ -965,6 +965,8 @@ Browser title changes update the owning detached frame. Clipboard retry, tooltip
 - `apps/desktop/src/preview/Manager.ts` registers detached webview hosts with the same guest protections as the main window. Detached URL focus and unhandled find and zoom commands carry the runtime tab ID. `PreviewView.tsx` and `previewActionBus.ts` dispatch to the owning window. A visible guest reports capture readiness on its own animation frames. Hidden guests use the main window's frames to avoid waiting on a suspended document.
 
 ### Integration on main
+
+Detached panels and thread windows dispose their document’s pen tracking and active contacts when they close. Ghostty places its screen reader output in the canvas’s own document.
 
 The shared panel renderer supplies the docked Version Control surface and uses the active Git ref to refresh files in docked and detached windows. A detached Files window follows the replaced surface using checkout-scoped file IDs. The custom frontend protocol fixture supplies the same panel API as other window fixtures. The replacement tests follow two previews in a sibling checkout and distinguish detached previews from docked previews after reload. Detached terminal actions address the originating surface, its destination grant, project, checkout and shell. Cycling between windows identifies a pane by its surface and terminal ID and skips unavailable destinations. Closing a split confirms in the originating window and retains focus in the surviving pane.
 

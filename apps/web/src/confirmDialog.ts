@@ -1,5 +1,6 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
 
+import { focusedDetachedWindow } from "./detachedPanels/detachedWindows";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 
 type Confirmation = {
@@ -85,6 +86,8 @@ export function confirmDialogsFor(view: Window) {
 }
 
 function workingWindow() {
+  const detached = focusedDetachedWindow();
+  if (detached) return detached;
   const { popouts, workingKey } = useThreadPopoutStore.getState();
   return popouts.find((popout) => popout.key === workingKey)?.window ?? globalThis.window;
 }

@@ -7766,6 +7766,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Abrir en la vista principal",
   "5ecf4ad2b003c0c6": "Mantener abierta",
+  "7df43f502580cf04": "Volver a mover al panel",
   "c8f1a564df775b96": "Cambiar nombre",
   "59ae8adc37d6edc8": "Duplicar",
   "0d1065ad89bd06ba": "Cerrar las pestañas seleccionadas",
@@ -8800,6 +8801,9 @@
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
   "3d972ff4e82a7a4a": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "Archivo",
+  "9adb474d32ca4ce3": "Volver a acoplar",
+  "b0bb75d07aed2952": "Esta pestaña está abierta en su propia ventana.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -23542,6 +23546,7 @@
   "4e4aef4304d3d46b": "Volver a la ventana principal",
   "fdce7a834dd0dc4e": "Abrir en ventana independiente",
   "1fc9a5b50f2757e7": "No se pudo abrir la ventana del hilo",
+  "251970aaab9d3e6a": "Abrir en una ventana nueva",
   "9bcd5d376f71671d": "Esta pestaña del navegador está en la ventana principal",
   "8d5cae422ef84b98": "Volver a la ventana principal para ver el navegador",
   "33f48a29f21532b7": "Hilo: abrir en ventana independiente",

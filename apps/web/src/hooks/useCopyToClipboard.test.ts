@@ -5,9 +5,29 @@ import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContext
 
 import { toastManager } from "../components/ui/toast";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
-import { writePngToClipboard, writeTextToClipboard } from "./useCopyToClipboard";
+import {
+  setClipboardViewResolver,
+  writePngToClipboard,
+  writeTextToClipboard,
+} from "./useCopyToClipboard";
 
 describe("writeTextToClipboard", () => {
+  it("copies through a focused detached window's clipboard", async () => {
+    const mainWriteText = vi.fn().mockResolvedValue(undefined);
+    const detachedWriteText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("navigator", { clipboard: { writeText: mainWriteText } });
+    using _resolver = { [Symbol.dispose]: () => setClipboardViewResolver(null) };
+    setClipboardViewResolver(
+      () =>
+        ({ navigator: { clipboard: { writeText: detachedWriteText } } }) as unknown as Window &
+          typeof globalThis,
+    );
+
+    await expect(writeTextToClipboard("#42")).resolves.toBe(true);
+    expect(detachedWriteText).toHaveBeenCalledWith("#42");
+    expect(mainWriteText).not.toHaveBeenCalled();
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -64,6 +84,29 @@ describe("writePngToClipboard", () => {
     expect(items[0]!.data["image/png"]).toBe(png);
     finish(new Blob([], { type: "image/png" }));
     await expect(copied).resolves.toBe(true);
+  });
+
+  it("starts the PNG write in the focused detached window", async () => {
+    const mainWrite = vi.fn().mockResolvedValue(undefined);
+    const detachedWrite = vi.fn().mockResolvedValue(undefined);
+    class DetachedClipboardItem {
+      constructor(readonly data: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal("navigator", { clipboard: { write: mainWrite } });
+    vi.stubGlobal("ClipboardItem", undefined);
+    using _resolver = { [Symbol.dispose]: () => setClipboardViewResolver(null) };
+    setClipboardViewResolver(
+      () =>
+        ({
+          navigator: { clipboard: { write: detachedWrite } },
+          ClipboardItem: DetachedClipboardItem,
+        }) as unknown as Window & typeof globalThis,
+    );
+
+    const png = Promise.resolve(new Blob([], { type: "image/png" }));
+    await expect(writePngToClipboard(() => png)).resolves.toBe(true);
+    expect(detachedWrite).toHaveBeenCalledWith([new DetachedClipboardItem({ "image/png": png })]);
+    expect(mainWrite).not.toHaveBeenCalled();
   });
 });
 

@@ -54,7 +54,11 @@ import {
 import { useTimelineRewind } from "./chat/useTimelineRewind";
 import { useThreadLifecycle } from "./chat/useThreadLifecycle";
 import { useRightPanelActions } from "./chat/useRightPanelActions";
-import { type TerminalLaunchContext, useChatTerminalActions } from "./chat/useChatTerminalActions";
+import {
+  canUsePanelTerminal,
+  type TerminalLaunchContext,
+  useChatTerminalActions,
+} from "./chat/useChatTerminalActions";
 import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
@@ -238,6 +242,7 @@ import {
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   withoutConversationSurfaces,
+  type RightPanelSurface,
   useRightPanelStore,
 } from "../rightPanelStore";
 import { isPreviewSupportedInRuntime } from "../previewStateStore";
@@ -269,7 +274,32 @@ import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
 import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
-import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
+import {
+  effectiveShortcutsForCommand,
+  resolveShortcutCommand,
+  shortcutLabelForCommand,
+} from "../keybindings";
+import { isTerminalCloseConfirmPending } from "../lib/terminalCloseConfirm";
+import {
+  preventRepeatedTerminalCloseShortcut,
+  preventTerminalCloseShortcut,
+} from "../lib/terminalCloseShortcut";
+import { dispatchPreviewAction, PREVIEW_COMMAND_ACTIONS } from "./preview/previewActionBus";
+import {
+  canDetachSurface,
+  detachPanelSurface,
+  focusThreadWindow,
+  reattachPanelSurface,
+} from "../detachedPanels/detachedPanelActions";
+import {
+  isDetachedPanelsSupported,
+  selectThreadDetachedSurfaceIds,
+  useDetachedPanelStore,
+} from "../detachedPanels/detachedPanelStore";
+import {
+  DetachedPanelSurfaces,
+  DetachedSurfacePlaceholder,
+} from "../detachedPanels/DetachedPanelSurfaces";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
@@ -299,6 +329,7 @@ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
 import { useRememberedWorktreeRepositories } from "../worktreeRepositoryChoiceStore";
 import { useActiveCopyReferenceReader } from "../hooks/useActiveCopyReferenceTarget";
+import { cycleThreadTerminal } from "../lib/cycleThreadTerminal";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadActions";
@@ -403,6 +434,7 @@ import { useOpenFavoriteEditorShortcut } from "./chat/OpenInPickerShortcut";
 import {
   PanelLayoutControls,
   type PanelLayoutControlsProps,
+  RightPanelDetachControl,
   RightPanelMaximizeControl,
   ThreadPanelHeaderControl,
   WorkspaceTitlebarControls,
@@ -1403,6 +1435,9 @@ export default function ChatView(props: ChatViewProps) {
   if (anchorRunSettled) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
+  const detachedSurfaceIdList = useDetachedPanelStore(
+    useShallow((state) => selectThreadDetachedSurfaceIds(state.byName, activeThreadKey)),
+  );
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
@@ -2461,8 +2496,10 @@ export default function ChatView(props: ChatViewProps) {
     activatePanelTerminalStable,
     addTerminalContextToDraftStable,
     addTerminalSurfaceStable,
+    addTerminalFromSurfaceStable,
     closePanelTerminalStable,
     lastInvokedScriptByProjectId,
+    requestClosePanelTerminalStable,
     runProjectScriptStable,
     runShellCommandStable,
     setTerminalOpenStable,
@@ -4131,74 +4168,199 @@ export default function ChatView(props: ChatViewProps) {
     return embedded ? null : <NoActiveThreadState />;
   }
 
+  const detachedPanelsAvailable = isDetachedPanelsSupported() && isServerThread && !embedded;
+  const detachedSurfaceIds = new Set(detachedPanelsAvailable ? detachedSurfaceIdList : []);
+  const activeSurfaceDetachable =
+    detachedPanelsAvailable &&
+    activeRightPanelSurface !== null &&
+    canDetachSurface(activeRightPanelSurface) &&
+    !detachedSurfaceIds.has(activeRightPanelSurface.id);
+  const addTerminalFromDetachedPanel = (surfaceId: string) => {
+    addTerminalFromSurfaceStable(surfaceId);
+    if (activeThreadRef) focusThreadWindow(activeThreadRef);
+  };
+  /** A detached surface passes its id so its terminal actions act on it, not the panel's active tab. */
+  const renderRightPanelSurface = (
+    threadRef: ScopedThreadRef,
+    surface: RightPanelSurface | null,
+    presentation: { readonly visible: boolean; readonly detachedSurfaceId?: string },
+  ) => {
+    const detachedSurfaceId = presentation.detachedSurfaceId;
+    return (
+      <RightPanelSurfaceContent
+        surface={surface}
+        activeSurfaceId={detachedSurfaceId ?? activeRightPanelSurface?.id ?? null}
+        threadRef={threadRef}
+        serverThreadRef={routeKind === "server" ? routeThreadRef : null}
+        environmentId={activeThread.environmentId}
+        visible={presentation.visible}
+        composerDraftTarget={composerDraftTarget}
+        keybindings={keybindings}
+        previewScripts={activeProject ? activeProjectScripts : undefined}
+        workspaceMutationId={filesMutationId}
+        workspaceRevision={workspaceRevision.revision}
+        getShortcutContext={getShortcutContextStable}
+        onSendAnnotation={sendPreviewAnnotationStable}
+        onCloseSurface={closeRightPanelSurface}
+        sideChatParentPanel={sideChatParentPanel}
+        onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
+        onOpenInMainView={openSurfaceInMainView}
+        sourceControl={
+          sourceControlPanelTarget
+            ? {
+                ...sourceControlPanelTarget,
+                worktreePath: activeThreadWorktreePath,
+                environments: sourceControlPanelEnvironments,
+                onThreadRefChange: handleSourceControlThreadRefChange,
+              }
+            : null
+        }
+        terminal={{
+          launchContext: activeTerminalLaunchContext ?? null,
+          keybindings,
+          onAddTerminalContext: addTerminalContextToDraftStable,
+          onSplitTerminal:
+            detachedSurfaceId === undefined
+              ? splitPanelTerminalStable
+              : () => splitPanelTerminalStable("horizontal", detachedSurfaceId),
+          onSplitTerminalVertical:
+            detachedSurfaceId === undefined
+              ? splitPanelTerminalVerticalStable
+              : () => splitPanelTerminalStable("vertical", detachedSurfaceId),
+          onNewTerminal:
+            detachedSurfaceId === undefined
+              ? addTerminalSurfaceStable
+              : () => addTerminalFromDetachedPanel(detachedSurfaceId),
+          onActiveTerminalChange:
+            detachedSurfaceId === undefined
+              ? activatePanelTerminalStable
+              : (terminalId) => activatePanelTerminalStable(terminalId, detachedSurfaceId),
+          onCloseTerminal:
+            surface?.kind === "terminal"
+              ? (id) => closePanelTerminalStable(id, threadRef, surface.id)
+              : closePanelTerminalStable,
+          splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
+          splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
+          newShortcutLabel: newTerminalShortcutLabel ?? undefined,
+          closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
+        }}
+        pullRequest={{
+          capabilityKnown: pullRequestsCapabilityKnown,
+          supported: supportsPullRequests,
+          projectId: activeThread.projectId,
+          pullRequests: visiblePullRequests,
+          linkedPullRequest: linkedThreadPullRequest,
+          branchPullRequest: activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
+          onBack:
+            pullRequestsSurfaceAvailable && visiblePullRequestCount > 1
+              ? addPullRequestsSurfaceStable
+              : undefined,
+        }}
+        issuesSupported={serverConfig?.environment.capabilities.issues === true}
+        files={{
+          projectId: activeProject?.id,
+          projectName: activeProject?.title ?? null,
+          workspaceRoot: activeWorkspaceRoot,
+          availableEditors,
+          pendingSurfaceIds: pendingFileSurfaceIds,
+          // A detached explorer's own opens take its place, so its window follows them.
+          onOpenFile:
+            detachedSurfaceId === undefined
+              ? openFileSurfaceStable
+              : (relativePath, tabMode) =>
+                  useRightPanelStore
+                    .getState()
+                    .openFile(
+                      threadRef,
+                      relativePath,
+                      undefined,
+                      tabMode,
+                      surface?.kind === "file" ? surface.cwd : undefined,
+                      {
+                        replacing: detachedSurfaceId,
+                      },
+                    ),
+          onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
+          onPendingChange: handleFilePendingChangeStable,
+        }}
+      />
+    );
+  };
   const rightPanelContent = activeThreadRef ? (
-    <RightPanelSurfaceContent
-      surface={renderedRightPanelSurface}
-      activeSurfaceId={activeRightPanelSurface?.id ?? null}
-      threadRef={activeThreadRef}
-      serverThreadRef={routeKind === "server" ? routeThreadRef : null}
-      environmentId={activeThread.environmentId}
-      visible={rightPanelOpen}
-      composerDraftTarget={composerDraftTarget}
-      keybindings={keybindings}
-      previewScripts={activeProject ? activeProjectScripts : undefined}
-      workspaceMutationId={filesMutationId}
-      workspaceRevision={workspaceRevision.revision}
-      getShortcutContext={getShortcutContextStable}
-      onSendAnnotation={sendPreviewAnnotationStable}
-      onCloseSurface={closeRightPanelSurface}
-      sideChatParentPanel={sideChatParentPanel}
-      onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
-      onOpenInMainView={openSurfaceInMainView}
-      sourceControl={
-        sourceControlPanelTarget
-          ? {
-              ...sourceControlPanelTarget,
-              worktreePath: activeThreadWorktreePath,
-              environments: sourceControlPanelEnvironments,
-              onThreadRefChange: handleSourceControlThreadRefChange,
-            }
-          : null
-      }
-      terminal={{
-        launchContext: activeTerminalLaunchContext ?? null,
-        keybindings,
-        onAddTerminalContext: addTerminalContextToDraftStable,
-        onSplitTerminal: splitPanelTerminalStable,
-        onSplitTerminalVertical: splitPanelTerminalVerticalStable,
-        onNewTerminal: addTerminalSurfaceStable,
-        onActiveTerminalChange: activatePanelTerminalStable,
-        onCloseTerminal: closePanelTerminalStable,
-        splitShortcutLabel: splitTerminalShortcutLabel ?? undefined,
-        splitVerticalShortcutLabel: splitTerminalVerticalShortcutLabel ?? undefined,
-        newShortcutLabel: newTerminalShortcutLabel ?? undefined,
-        closeShortcutLabel: closeTerminalShortcutLabel ?? undefined,
-      }}
-      pullRequest={{
-        capabilityKnown: pullRequestsCapabilityKnown,
-        supported: supportsPullRequests,
-        projectId: activeThread.projectId,
-        pullRequests: visiblePullRequests,
-        linkedPullRequest: linkedThreadPullRequest,
-        branchPullRequest: activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
-        onBack:
-          pullRequestsSurfaceAvailable && visiblePullRequestCount > 1
-            ? addPullRequestsSurfaceStable
-            : undefined,
-      }}
-      issuesSupported={serverConfig?.environment.capabilities.issues === true}
-      files={{
-        projectId: activeProject?.id,
-        projectName: activeProject?.title ?? null,
-        workspaceRoot: activeWorkspaceRoot,
-        availableEditors,
-        pendingSurfaceIds: pendingFileSurfaceIds,
-        onOpenFile: openFileSurfaceStable,
-        onAttachFile: canAttachPreviewFile ? onAttachPreviewFile : undefined,
-        onPendingChange: handleFilePendingChangeStable,
-      }}
-    />
+    renderedRightPanelSurface !== null && detachedSurfaceIds.has(renderedRightPanelSurface.id) ? (
+      <DetachedSurfacePlaceholder threadRef={activeThreadRef} surface={renderedRightPanelSurface} />
+    ) : (
+      renderRightPanelSurface(activeThreadRef, renderedRightPanelSurface, {
+        visible: rightPanelOpen,
+      })
+    )
   ) : null;
+  // Only a detached panel's own chords work in its window; app-wide shortcuts stay with the main one.
+  const handleDetachedPanelKeyDown = (
+    surface: RightPanelSurface,
+    event: KeyboardEvent,
+    detachedWindow: Window & typeof globalThis,
+  ) => {
+    // Elements come from the detached window's realm, so match by shape rather than instanceof.
+    const target = event.target as Partial<Element> | null;
+    const closest = (selector: string) =>
+      typeof target?.closest === "function" ? target.closest(selector) : null;
+    if (closest('[role="alertdialog"]') !== null) return false;
+    if (preventRepeatedTerminalCloseShortcut(event, keybindings)) return true;
+    if (surface.kind === "preview") {
+      const command = resolveShortcutCommand(event, keybindings, {
+        context: { previewFocus: true, previewOpen: true },
+      });
+      const action = PREVIEW_COMMAND_ACTIONS[command ?? ""];
+      if (action === undefined) return false;
+      dispatchPreviewAction(action, detachedWindow);
+      return true;
+    }
+    if (surface.kind !== "terminal") return false;
+    const terminalFocus = closest("[data-terminal-owner]") !== null;
+    if (
+      !terminalFocus ||
+      !canUsePanelTerminal(
+        surface.actionTarget?.environmentId ?? environmentId,
+        surface.actionTarget?.projectId,
+      )
+    )
+      return false;
+    if (isTerminalCloseConfirmPending(detachedWindow)) {
+      return preventTerminalCloseShortcut(event, keybindings);
+    }
+    const command = resolveShortcutCommand(event, keybindings, {
+      context: { terminalFocus, terminalOpen: true },
+    });
+    switch (command) {
+      case "terminal.previous":
+      case "terminal.next":
+        return (
+          activeThreadRef !== null &&
+          cycleThreadTerminal(
+            activeThreadRef,
+            "right-panel",
+            command === "terminal.next" ? "next" : "previous",
+            canUsePanelTerminal,
+            surface.id,
+          )
+        );
+      case "terminal.split":
+        splitPanelTerminalStable("horizontal", surface.id);
+        return true;
+      case "terminal.splitVertical":
+        splitPanelTerminalStable("vertical", surface.id);
+        return true;
+      case "terminal.new":
+        addTerminalFromDetachedPanel(surface.id);
+        return true;
+      case "terminal.close":
+        requestClosePanelTerminalStable(surface.activeTerminalId, detachedWindow, surface.id);
+        return true;
+      default:
+        return false;
+    }
+  };
   const panelToggleControlProps = {
     terminalAvailable: activeProject !== null,
     terminalOpen: terminalUiState.terminalOpen,
@@ -4233,6 +4395,11 @@ export default function ChatView(props: ChatViewProps) {
       maximized={rightPanelMaximized}
       onToggleMaximized={toggleRightPanelMaximizedStable}
       maximizeShortcutLabel={rightPanelMaximizeShortcutLabel}
+      onDetach={
+        activeSurfaceDetachable && activeThreadRef && activeRightPanelSurface
+          ? () => detachPanelSurface(activeThreadRef, activeRightPanelSurface)
+          : undefined
+      }
     >
       {panelToggleControls}
     </WorkspaceTitlebarControls>
@@ -5001,6 +5168,11 @@ export default function ChatView(props: ChatViewProps) {
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">
+                {activeSurfaceDetachable && activeRightPanelSurface ? (
+                  <RightPanelDetachControl
+                    onDetach={() => detachPanelSurface(activeThreadRef, activeRightPanelSurface)}
+                  />
+                ) : null}
                 <RightPanelMaximizeControl
                   maximized={rightPanelMaximized}
                   onToggle={toggleRightPanelMaximizedStable}
@@ -5035,6 +5207,16 @@ export default function ChatView(props: ChatViewProps) {
           onCloseOtherSurfaces={closeOtherRightPanelSurfacesStable}
           onCloseSurfacesToRight={closeRightPanelSurfacesToRightStable}
           onCloseAllSurfaces={closeAllRightPanelSurfacesStable}
+          {...(detachedPanelsAvailable
+            ? {
+                detachedSurfaceIds,
+                canDetachSurface,
+                onDetachSurface: (surface: RightPanelSurface) =>
+                  detachPanelSurface(activeThreadRef, surface),
+                onReattachSurface: (surface: RightPanelSurface) =>
+                  reattachPanelSurface(activeThreadRef, surface.id),
+              }
+            : {})}
           onMoveSurfaces={moveRightPanelSurfacesStable}
           onCopyFilePath={copyRightPanelFilePathStable}
           onAddBrowser={() => createBrowserSurface()}
@@ -5064,6 +5246,22 @@ export default function ChatView(props: ChatViewProps) {
         >
           {rightPanelContent}
         </ChatRightPanel>
+      ) : null}
+      {detachedPanelsAvailable && activeThreadRef ? (
+        <DetachedPanelSurfaces
+          threadRef={activeThreadRef}
+          surfaces={rightPanelState.surfaces}
+          onClose={closeRightPanelSurfaceStable}
+          threadTitle={activeThread.title}
+          terminalLabelsById={activeTerminalLabelsById}
+          renderSurface={(surface, visible) =>
+            renderRightPanelSurface(activeThreadRef, surface, {
+              visible,
+              detachedSurfaceId: surface.id,
+            })
+          }
+          onKeyDown={handleDetachedPanelKeyDown}
+        />
       ) : null}
 
       <RevertConfirmHost

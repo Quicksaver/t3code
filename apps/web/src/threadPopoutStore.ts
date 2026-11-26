@@ -4,7 +4,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { create } from "zustand";
 
 import { isElectron } from "./env";
-import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
+import { mirrorDocumentStyles } from "./lib/mirrorDocumentStyles";
 import { trackPenPresses } from "./lib/pressPointer";
 
 export interface ThreadPopout {
@@ -128,72 +128,6 @@ export function revealThreadPopout(threadRef: ScopedThreadRef): boolean {
   return popout !== undefined;
 }
 
-interface WindowControlsOverlay extends EventTarget {
-  readonly visible: boolean;
-}
-
-function windowControlsOverlayOf(view: Window | null): WindowControlsOverlay | undefined {
-  const navigator: (Navigator & { windowControlsOverlay?: WindowControlsOverlay }) | undefined =
-    view?.navigator;
-  return navigator?.windowControlsOverlay;
-}
-
-/**
- * Copies this page's styles and root attributes into `child`, and keeps them current. The `wco`
- * class is the child's own: each window reports whether its native buttons cover its page.
- */
-function mirrorDocumentStyles(child: Document): () => void {
-  const copies = new Map<Node, Node>();
-  const overlay = windowControlsOverlayOf(child.defaultView);
-  const syncHead = () => {
-    const sources = document.head.querySelectorAll('style, link[rel="stylesheet"]');
-    const live = new Set<Node>(sources);
-    for (const [source, copy] of copies) {
-      if (live.has(source)) continue;
-      copy.parentNode?.removeChild(copy);
-      copies.delete(source);
-    }
-    for (const source of sources) {
-      const previous = copies.get(source);
-      if (previous?.textContent === source.textContent) continue;
-      const copy = child.importNode(source, true);
-      if (previous) previous.parentNode?.replaceChild(copy, previous);
-      else child.head.appendChild(copy);
-      copies.set(source, copy);
-    }
-  };
-  const syncRoot = () => {
-    const source = document.documentElement;
-    for (const name of child.documentElement.getAttributeNames()) {
-      if (!source.hasAttribute(name)) child.documentElement.removeAttribute(name);
-    }
-    for (const name of source.getAttributeNames()) {
-      child.documentElement.setAttribute(name, source.getAttribute(name) ?? "");
-    }
-    child.documentElement.classList.toggle("wco", overlay?.visible === true);
-  };
-  syncHead();
-  syncRoot();
-  // A theme's own CSS is a constructed sheet, which only the document that made it can use.
-  const view = child.defaultView;
-  const themeCopy = view ? new view.CSSStyleSheet() : null;
-  const syncThemeCss = () => themeCopy?.replaceSync(readAppliedThemeCss());
-  if (themeCopy) child.adoptedStyleSheets = [themeCopy];
-  syncThemeCss();
-  const stopThemeCss = subscribeThemeCss(syncThemeCss);
-  const headObserver = new MutationObserver(syncHead);
-  headObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
-  const rootObserver = new MutationObserver(syncRoot);
-  rootObserver.observe(document.documentElement, { attributes: true });
-  overlay?.addEventListener("geometrychange", syncRoot);
-  return () => {
-    headObserver.disconnect();
-    rootObserver.disconnect();
-    overlay?.removeEventListener("geometrychange", syncRoot);
-    stopThemeCss();
-  };
-}
-
 /**
  * Marks the pop-out's body while macOS draws its window buttons over the page, which it does
  * except in full screen. A new pop-out starts windowed unless it opens from a full screen window;
@@ -290,7 +224,7 @@ export async function openThreadPopout(
     if (child === null) return false;
     makeNodesWithThisDocument(child.document);
     trackPenPresses(child.document);
-    const stopMirroringDocument = mirrorDocumentStyles(child.document);
+    const stopMirroringDocument = mirrorDocumentStyles(child.document, "thread");
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
     const stopMirroringStyles = () => {
       stopMirroringDocument();

@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DesktopSnapShotId } from "@t3tools/contracts";
+import { DESKTOP_DETACHED_PANEL_WINDOW_PREFIX, DesktopSnapShotId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -89,6 +89,7 @@ function makeFakeBrowserWindow() {
     getURL: vi.fn(() => "t3code-dev://app/"),
     getZoomLevel: vi.fn(() => zoomLevel),
     getZoomFactor: vi.fn(() => 1.2 ** zoomLevel),
+    setZoomFactor: vi.fn(),
     setZoomLevel: vi.fn((level: number) => {
       zoomLevel = level;
     }),
@@ -100,7 +101,11 @@ function makeFakeBrowserWindow() {
       goForward: vi.fn(),
     },
     on: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
-      webContentsListeners.set(eventName, listener);
+      const previous = webContentsListeners.get(eventName);
+      webContentsListeners.set(eventName, (...args) => {
+        previous?.(...args);
+        listener(...args);
+      });
     }),
     once: vi.fn<(eventName: string, listener: (...args: readonly unknown[]) => void) => void>(),
     openDevTools: vi.fn(),
@@ -378,6 +383,7 @@ function layerTest(input: {
           getBrowserSession: () => Effect.succeed({} as Electron.Session),
           setMainWindow: input.setPreviewMainWindow ?? (() => Effect.void),
           prepareWebview: () => Effect.void,
+          addWebviewHost: () => Effect.void,
           isBrowserPartition: (partition) => partition.startsWith("persist:t3code-preview-"),
           getBrowserPartition: () => Effect.succeed("persist:t3code-preview-test"),
           reapplyZoom: () =>
@@ -929,7 +935,13 @@ describe("DesktopWindow", () => {
           "https://example.com/docs",
         ]) {
           assert.deepEqual(
-            openHandler({ url } as Electron.HandlerDetails),
+            openHandler({
+              url,
+              frameName: "_blank",
+              features: "",
+              disposition: "foreground-tab",
+              referrer: { url: "", policy: "default" },
+            }),
             { action: "deny" },
             url,
           );
@@ -941,6 +953,7 @@ describe("DesktopWindow", () => {
         // A thread pop-out needs a ticket for its exact name, and a ticket buys one window.
         const popout = {
           url: "about:blank",
+          features: "",
           frameName: "t3-thread-popout:1",
         } as Electron.HandlerDetails;
         assert.deepEqual(openHandler(popout), { action: "deny" });
@@ -956,6 +969,22 @@ describe("DesktopWindow", () => {
           [1024, 800, "hiddenInset"],
         );
         assert.deepEqual(openHandler(popout), { action: "deny" });
+
+        const panel = { ...popout, frameName: DESKTOP_DETACHED_PANEL_WINDOW_PREFIX + "thread/tab" };
+        assert.deepEqual(openHandler(panel), { action: "deny" });
+        yield* desktopWindow.allowThreadPopout(panel.frameName);
+        yield* desktopWindow.detachedPanels.close(panel.frameName);
+        assert.deepEqual(openHandler(panel), { action: "deny" });
+        yield* desktopWindow.allowThreadPopout(panel.frameName);
+        const detached = openHandler(panel);
+        assert.strictEqual(detached.action, "allow");
+        if (detached.action === "allow") {
+          assert.strictEqual(
+            detached.overrideBrowserWindowOptions?.webPreferences?.webviewTag,
+            true,
+          );
+        }
+        assert.deepEqual(openHandler(panel), { action: "deny" });
 
         const answerPermission = vi.mocked(
           fakeWindow.window.webContents.session.setPermissionRequestHandler,
@@ -1051,56 +1080,62 @@ describe("DesktopWindow", () => {
       }),
   );
 
-  it.effect("conceals pop-out windows with the main window during hold-to-quit", () =>
-    Effect.gen(function* () {
-      vi.useFakeTimers();
-      const fakeWindow = makeFakeBrowserWindow();
-      const popout = makeFakeBrowserWindow();
-      const layer = layerTest({
-        window: fakeWindow.window,
-        createCount: yield* Ref.make(0),
-        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
-      });
+  it.effect.each(["t3-thread-popout:1", "t3-detached-panel:1"])(
+    "conceals all windows during hold-to-quit from %s",
+    (frameName) =>
+      Effect.gen(function* () {
+        vi.useFakeTimers();
+        const fakeWindow = makeFakeBrowserWindow();
+        const popout = makeFakeBrowserWindow();
+        const panel = makeFakeBrowserWindow();
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        });
 
-      yield* Effect.gen(function* () {
-        const desktopWindow = yield* DesktopWindow.DesktopWindow;
-        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
-        const didCreateWindow = fakeWindow.webContentsListeners.get("did-create-window");
-        if (!didCreateWindow) {
-          return yield* Effect.die("did-create-window listener was not registered");
-        }
-        didCreateWindow(popout.window, { frameName: "t3-thread-popout:1" });
+          const didCreateWindow = fakeWindow.webContentsListeners.get("did-create-window");
+          if (!didCreateWindow) {
+            return yield* Effect.die("did-create-window listener was not registered");
+          }
+          didCreateWindow(popout.window, { frameName: "t3-thread-popout:1" });
 
-        const popoutBeforeInput = popout.webContentsListeners.get("before-input-event");
-        if (!popoutBeforeInput) {
-          return yield* Effect.die("popout before-input-event listener was not registered");
-        }
+          didCreateWindow(panel.window, { frameName: "t3-detached-panel:1" });
+          const source = frameName === "t3-detached-panel:1" ? panel : popout;
+          const sourceBeforeInput = source.webContentsListeners.get("before-input-event");
+          if (!sourceBeforeInput) {
+            return yield* Effect.die(`${frameName} before-input-event listener was not registered`);
+          }
 
-        const keyDown = {
-          type: "keyDown",
-          key: "q",
-          code: "KeyQ",
-          meta: true,
-          control: false,
-          alt: false,
-          shift: false,
-          isAutoRepeat: false,
-        };
-        popoutBeforeInput({ preventDefault: vi.fn() }, keyDown);
-        yield* Effect.promise(() => Promise.resolve());
-        yield* Effect.promise(() => Promise.resolve());
+          const keyDown = {
+            type: "keyDown",
+            key: "q",
+            code: "KeyQ",
+            meta: true,
+            control: false,
+            alt: false,
+            shift: false,
+            isAutoRepeat: false,
+          };
+          sourceBeforeInput({ preventDefault: vi.fn() }, keyDown);
+          yield* Effect.promise(() => Promise.resolve());
+          yield* Effect.promise(() => Promise.resolve());
 
-        assert.deepEqual(fakeWindow.send.mock.calls, [
-          [QUIT_SHORTCUT_CHANNEL, { state: "down", mode: "hold" }],
-        ]);
+          assert.deepEqual(fakeWindow.send.mock.calls, [
+            [QUIT_SHORTCUT_CHANNEL, { state: "down", mode: "hold" }],
+          ]);
 
-        vi.advanceTimersByTime(QUIT_HOLD_DURATION_MS);
-        popoutBeforeInput({ preventDefault: vi.fn() }, { ...keyDown, isAutoRepeat: true });
+          vi.advanceTimersByTime(QUIT_HOLD_DURATION_MS);
+          sourceBeforeInput({ preventDefault: vi.fn() }, { ...keyDown, isAutoRepeat: true });
 
-        assert.deepEqual(fakeWindow.setOpacity.mock.calls, [[0]]);
-        assert.deepEqual(popout.setOpacity.mock.calls, [[0]]);
-      }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
-    }),
+          assert.deepEqual(fakeWindow.setOpacity.mock.calls, [[0]]);
+          assert.deepEqual(popout.setOpacity.mock.calls, [[0]]);
+          assert.deepEqual(panel.setOpacity.mock.calls, [[0]]);
+        }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+      }),
   );
 });

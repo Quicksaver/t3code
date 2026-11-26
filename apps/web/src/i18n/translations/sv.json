@@ -7704,6 +7704,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Öppna i huvudvyn",
   "5ecf4ad2b003c0c6": "Håll öppen",
+  "7df43f502580cf04": "Flytta tillbaka till panelen",
   "c8f1a564df775b96": "Byt namn",
   "59ae8adc37d6edc8": "Duplicera",
   "0d1065ad89bd06ba": "Stäng markerade flikar",
@@ -8749,6 +8750,9 @@
   "209af684ae725118": "Okänt markörfel i IndexedDB",
   "3d972ff4e82a7a4a": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "Fil",
+  "9adb474d32ca4ce3": "Docka igen",
+  "b0bb75d07aed2952": "Den här fliken är öppen i ett eget fönster.",
   "fc37d0dc21caa8aa": [
     "Markerade ",
     [
@@ -23367,6 +23371,7 @@
   "4e4aef4304d3d46b": "Återgå till huvudfönstret",
   "fdce7a834dd0dc4e": "Öppna i eget fönster",
   "1fc9a5b50f2757e7": "Det gick inte att öppna trådfönstret",
+  "251970aaab9d3e6a": "Öppna i nytt fönster",
   "9bcd5d376f71671d": "Den här webbläsarfliken finns i huvudfönstret",
   "8d5cae422ef84b98": "Återgå till huvudfönstret för att visa webbläsaren",
   "33f48a29f21532b7": "Tråd: öppna i eget fönster",

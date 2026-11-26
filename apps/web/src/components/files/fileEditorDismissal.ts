@@ -32,10 +32,10 @@ function dismissFileEditorInteraction({
   editor.setSelections([]);
 
   const file = root.querySelector<HTMLElement>("diffs-container");
-  const activeElement = file?.shadowRoot?.activeElement;
-  if (activeElement instanceof HTMLElement) {
-    activeElement.blur();
-  }
+  // In a detached panel window the editor holds nodes from either realm: it creates some in the
+  // main document and adopts them. Check the capability, not a realm's constructor.
+  const activeElement = file?.shadowRoot?.activeElement as { blur?: unknown } | null | undefined;
+  if (typeof activeElement?.blur === "function") (activeElement as HTMLElement).blur();
   // Pierre moves its own caret on Shift+Arrow, so a stale native caret would swallow the next click's selectionchange.
   clearFileEditorNativeSelection(root);
 }

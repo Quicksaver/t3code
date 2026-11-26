@@ -17,6 +17,7 @@ import { appAtomRegistry } from "./rpc/atomRegistry";
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { I18nProvider } from "./i18n/I18nProvider";
+import { DetachedPanelsHost } from "./detachedPanels/DetachedPanelsHost";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
 import { ThreadRemovalCleanupObserver } from "./threadRemovalCleanupObserver";
@@ -51,6 +52,7 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
         <ThreadRemovalCleanupObserver />
         <RouterProvider router={router} />
         <ElectronBrowserHost />
+        <DetachedPanelsHost />
         <QuitHoldOverlay />
       </AppAtomRegistryProvider>
     </I18nProvider>

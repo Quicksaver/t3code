@@ -7766,6 +7766,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Abrir na visualização principal",
   "5ecf4ad2b003c0c6": "Manter aberta",
+  "7df43f502580cf04": "Mover de volta para o painel",
   "c8f1a564df775b96": "Renomear",
   "59ae8adc37d6edc8": "Duplicar",
   "0d1065ad89bd06ba": "Fechar as abas selecionadas",
@@ -8828,6 +8829,9 @@
   "209af684ae725118": "Erro desconhecido de cursor do IndexedDB",
   "3d972ff4e82a7a4a": "O armazenamento seguro do desktop não está disponível neste contexto do sistema.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "Arquivo",
+  "9adb474d32ca4ce3": "Reencaixar",
+  "b0bb75d07aed2952": "Esta aba está aberta em uma janela própria.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -23543,6 +23547,7 @@
   "4e4aef4304d3d46b": "Voltar para a janela principal",
   "fdce7a834dd0dc4e": "Abrir em janela separada",
   "1fc9a5b50f2757e7": "Não foi possível abrir a janela da thread",
+  "251970aaab9d3e6a": "Abrir em nova janela",
   "9bcd5d376f71671d": "Esta aba do navegador está na janela principal",
   "8d5cae422ef84b98": "Voltar para a janela principal para ver o navegador",
   "33f48a29f21532b7": "Thread: abrir em janela separada",

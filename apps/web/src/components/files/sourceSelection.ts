@@ -104,7 +104,7 @@ export class SourceSelection {
   /** `inRow` is false for a point between rows, which is where an unmounted row leaves one. */
   #offsetOf(point: Point, side: "start" | "end", mounted: Mounted) {
     const row = rowOf(point.node);
-    const range = document.createRange();
+    const range = point.node.ownerDocument!.createRange();
     if (row) {
       const line = Number(row.dataset.line) - 1;
       range.setStart(row, 0);
@@ -139,7 +139,7 @@ export class SourceSelection {
     const row = mounted.rows[line - mounted.firstLine];
     if (!row) return { node: mounted.rows[0]!, offset: 0 };
     let column = clamped - this.#starts[line]!;
-    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const length = node.nodeValue?.length ?? 0;
       if (column <= length) return { node, offset: column };

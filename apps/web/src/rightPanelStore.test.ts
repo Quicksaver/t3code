@@ -1,8 +1,9 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { useDetachedPanelStore } from "./detachedPanels/detachedPanelStore";
 import {
   fileSurfaceId,
   hostRightPanel,
@@ -25,6 +26,7 @@ beforeEach(() => {
   useClosedViewStore.setState({ entries: [] });
   useRightPanelStore.setState({
     byThreadKey: {},
+    surfaceActivation: null,
     threadPanelVisibilityByThreadKey: {},
     terminalObservationsByThreadKey: {},
     userActionRevisionByThreadKey: {},
@@ -80,6 +82,65 @@ describe("rightPanelStore", () => {
         .getState()
         .entries.map((entry) => (entry.kind === "panel-tab" ? entry.surface.id : null)),
     ).toEqual(["device", "diff", pr.id]);
+  });
+
+  it("publishes every explicit activation, including of the tab already active", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "diff");
+    const opened = useRightPanelStore.getState().surfaceActivation;
+    store.activateSurface(refA, "diff");
+    store.revealSurface(refA, "diff");
+    const revealed = useRightPanelStore.getState().surfaceActivation;
+    store.openFile(refA, "src/app.ts", 5);
+    store.openFile(refA, "src/app.ts", 10);
+    const reopenedFile = useRightPanelStore.getState().surfaceActivation;
+    store.moveSurface(refA, "diff", 0);
+
+    expect(opened?.surfaceId).toBe("diff");
+    expect(revealed).toEqual({
+      threadKey: scopedThreadKey(refA),
+      surfaceId: "diff",
+      revision: (opened?.revision ?? 0) + 2,
+    });
+    expect(reopenedFile).toEqual({
+      threadKey: scopedThreadKey(refA),
+      surfaceId: fileSurfaceId("src/app.ts"),
+      revision: (opened?.revision ?? 0) + 4,
+    });
+    expect(useRightPanelStore.getState().surfaceActivation).toBe(reopenedFile);
+  });
+
+  it("names the surface an in-place navigation replaced", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "files");
+    store.openFile(refA, "README.md");
+    expect(useRightPanelStore.getState().surfaceActivation?.replaces).toBeUndefined();
+
+    store.open(refA, "files");
+    store.openFile(refA, "src", undefined, undefined, undefined, { replacing: "files" });
+    expect(useRightPanelStore.getState().surfaceActivation).toMatchObject({
+      surfaceId: fileSurfaceId("src"),
+      replaces: "files",
+    });
+
+    store.navigateFolder(refA, fileSurfaceId("src"), "src/lib", "src/lib");
+    expect(useRightPanelStore.getState().surfaceActivation).toMatchObject({
+      surfaceId: fileSurfaceId("src/lib"),
+      replaces: fileSurfaceId("src"),
+    });
+
+    store.navigateFolder(refA, fileSurfaceId("src/lib"), "src/app.ts", "src/app.ts", true);
+    expect(useRightPanelStore.getState().surfaceActivation?.replaces).toBeUndefined();
+
+    store.open(refB, "files");
+    store.openFile(refB, "a.ts", undefined, "preview", "/sibling", { replacing: "files" });
+    store.openFile(refB, "b.ts", undefined, "preview", "/sibling", {
+      replacing: fileSurfaceId("a.ts", "/sibling"),
+    });
+    expect(useRightPanelStore.getState().surfaceActivation).toMatchObject({
+      surfaceId: fileSurfaceId("b.ts", "/sibling"),
+      replaces: fileSurfaceId("a.ts", "/sibling"),
+    });
   });
 
   it("gives each host/device its own tab and preserves renamed tabs", () => {
@@ -721,6 +782,36 @@ describe("rightPanelStore", () => {
     }
   });
 
+  it("reuses previews within their own explorer without closing another window's file", async () => {
+    const panels = useRightPanelStore.getState();
+    const detached = useDetachedPanelStore.getState();
+    const key = scopedThreadKey(refA);
+    const previews = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)
+        .surfaces.filter(isPreviewFileSurface)
+        .map((file) => file.relativePath);
+    try {
+      panels.openFile(refA, "first", undefined, "preview");
+      detached.detach(refA, fileSurfaceId("first"));
+      panels.openFile(refA, "docked", undefined, "preview");
+      expect(previews()).toEqual(["first", "docked"]);
+
+      panels.open(refA, "files");
+      detached.detach(refA, "files");
+      panels.openFile(refA, "second", undefined, "preview", undefined, { replacing: "files" });
+      detached.replaceSurface(key, "files", fileSurfaceId("second"));
+      await reloadRightPanelStore();
+      panels.openFile(refA, "third", undefined, "preview", undefined, {
+        replacing: fileSurfaceId("second"),
+      });
+      detached.replaceSurface(key, fileSurfaceId("second"), fileSurfaceId("third"));
+      panels.openFile(refA, "next", undefined, "preview");
+      expect(previews()).toEqual(["first", "next", "third"]);
+    } finally {
+      detached.removeThread(key);
+    }
+  });
+
   it("validates persisted file tabMode values and caps preview tabs to one per thread", () => {
     const migrated = migratePersistedRightPanelState({
       byThreadKey: {
@@ -946,7 +1037,9 @@ describe("rightPanelStore", () => {
     const first = { projectId: "project-a", repository: "pingdotgg/t3code", number: 4909 };
     const second = { projectId: "project-a", repository: "pingdotgg/t3code", number: 4910 };
     useRightPanelStore.getState().openPullRequest(refA, first);
-    useRightPanelStore.getState().openPullRequest(refA, second);
+    const revision = useRightPanelStore.getState().getUserActionRevision(refA);
+    useRightPanelStore.getState().openPullRequest(refA, second, true);
+    expect(useRightPanelStore.getState().getUserActionRevision(refA)).toBe(revision);
     const url = "https://gitlab.example.com/pingdotgg/t3code/-/merge_requests/4909";
     useRightPanelStore.getState().openPullRequest(refA, { ...first, url });
     useRightPanelStore.getState().openPullRequest(refA, first);

@@ -8536,6 +8536,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Otwórz w widoku głównym",
   "5ecf4ad2b003c0c6": "Pozostaw otwartą",
+  "7df43f502580cf04": "Przenieś z powrotem do panelu",
   "c8f1a564df775b96": "Zmień nazwę",
   "59ae8adc37d6edc8": "Duplikuj",
   "0d1065ad89bd06ba": "Zamknij wybrane karty",
@@ -9736,6 +9737,9 @@
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "Plik",
+  "9adb474d32ca4ce3": "Zadokuj ponownie",
+  "b0bb75d07aed2952": "Ta karta jest otwarta w osobnym oknie.",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -25211,6 +25215,7 @@
   "4e4aef4304d3d46b": "Wróć do głównego okna",
   "fdce7a834dd0dc4e": "Otwórz w osobnym oknie",
   "1fc9a5b50f2757e7": "Nie udało się otworzyć okna wątku",
+  "251970aaab9d3e6a": "Otwórz w nowym oknie",
   "9bcd5d376f71671d": "Ta karta przeglądarki jest w głównym oknie",
   "8d5cae422ef84b98": "Wróć do głównego okna, aby zobaczyć przeglądarkę",
   "33f48a29f21532b7": "Wątek: Otwórz w osobnym oknie",

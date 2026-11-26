@@ -70,7 +70,7 @@ describe("GhosttyTerminalSurface visibility", () => {
     return event;
   }
 
-  function createHarness() {
+  function createHarness(detached = false) {
     vi.useFakeTimers();
     const frames = new Map<number, FrameRequestCallback>();
     const resizeTargets = new Map<(entries: { target: Element }[]) => void, Set<Element>>();
@@ -158,7 +158,7 @@ describe("GhosttyTerminalSurface visibility", () => {
         return window;
       },
     };
-    vi.stubGlobal("document", fakeDocument);
+    vi.stubGlobal("document", detached ? { activeElement: null } : fakeDocument);
     vi.stubGlobal(
       "window",
       // Tests stub `navigator` after the harness is made, so the window reads it when asked.
@@ -460,6 +460,24 @@ describe("GhosttyTerminalSurface visibility", () => {
     blur();
     expect(reports()).toEqual([]);
   });
+
+  it.each([
+    ["the main window", false],
+    ["a detached window", true],
+  ] as const)(
+    "reports the blur of an input focused during loading in %s",
+    async (_name, detached) => {
+      vi.stubGlobal("navigator", { platform: "Linux x86_64" });
+      const harness = createHarness(detached);
+      const pending = harness.create();
+      harness.mount.children.find((child) => child.className === "t3-ghostty-input")?.focus();
+      const surface = await pending;
+
+      surface.write("\x1b[?1004h");
+      surface.input.dispatchEvent(new Event("blur"));
+      expect(harness.onData.mock.calls.map(([data]) => data)).toEqual(["\x1b[O"]);
+    },
+  );
 
   function paste(surface: GhosttyTerminalSurface, text: string) {
     surface.input.dispatchEvent(

@@ -38,7 +38,15 @@ const frontendLayer = (settings = DesktopAppSettings.layerTest()) =>
   DesktopCustomFrontend.layer.pipe(
     Layer.provideMerge(settings),
     Layer.provideMerge(
-      Layer.mock(DesktopWindow.DesktopWindow, { runMainContentsCommand: () => Effect.void }),
+      Layer.mock(DesktopWindow.DesktopWindow, {
+        runMainContentsCommand: () => Effect.void,
+        detachedPanels: {
+          sync: () => Effect.void,
+          reveal: () => Effect.void,
+          focus: () => Effect.void,
+          close: () => Effect.void,
+        },
+      }),
     ),
     Layer.provideMerge(
       Layer.mock(ElectronDialog.ElectronDialog, {

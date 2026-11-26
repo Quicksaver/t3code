@@ -7627,6 +7627,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Open in main view",
   "5ecf4ad2b003c0c6": "Keep open",
+  "7df43f502580cf04": "Move back to panel",
   "c8f1a564df775b96": "Rename",
   "59ae8adc37d6edc8": "Duplicate",
   "0d1065ad89bd06ba": "Close selected tabs",
@@ -8650,6 +8651,9 @@
   "209af684ae725118": "Unknown IndexedDB cursor error",
   "3d972ff4e82a7a4a": "Desktop secure storage is unavailable in this system context.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "File",
+  "9adb474d32ca4ce3": "Re-attach",
+  "b0bb75d07aed2952": "This tab is open in its own window.",
   "fc37d0dc21caa8aa": [
     "Settled ",
     [
@@ -23231,6 +23235,7 @@
   "4e4aef4304d3d46b": "Return to main window",
   "fdce7a834dd0dc4e": "Pop out into window",
   "1fc9a5b50f2757e7": "Could not open the thread window",
+  "251970aaab9d3e6a": "Open in new window",
   "9bcd5d376f71671d": "This browser tab is in the main window",
   "8d5cae422ef84b98": "Return to main window to view browser",
   "33f48a29f21532b7": "Thread: Pop Out into Window",

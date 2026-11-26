@@ -7828,6 +7828,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "In Hauptansicht öffnen",
   "5ecf4ad2b003c0c6": "Geöffnet lassen",
+  "7df43f502580cf04": "Zurück in den Bereich verschieben",
   "c8f1a564df775b96": "Umbenennen",
   "59ae8adc37d6edc8": "Duplizieren",
   "0d1065ad89bd06ba": "Ausgewählte Tabs schließen",
@@ -8873,6 +8874,9 @@
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
   "3d972ff4e82a7a4a": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "Datei",
+  "9adb474d32ca4ce3": "Wieder andocken",
+  "b0bb75d07aed2952": "Dieser Tab ist in einem eigenen Fenster geöffnet.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -23614,6 +23618,7 @@
   "4e4aef4304d3d46b": "Zurück zum Hauptfenster",
   "fdce7a834dd0dc4e": "In eigenem Fenster öffnen",
   "1fc9a5b50f2757e7": "Das Thread-Fenster konnte nicht geöffnet werden",
+  "251970aaab9d3e6a": "In neuem Fenster öffnen",
   "9bcd5d376f71671d": "Dieser Browser-Tab befindet sich im Hauptfenster",
   "8d5cae422ef84b98": "Zurück zum Hauptfenster, um den Browser anzuzeigen",
   "33f48a29f21532b7": "Thread: In eigenem Fenster öffnen",

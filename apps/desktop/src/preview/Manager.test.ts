@@ -882,17 +882,39 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect.each([["darwin", true]] as const)(
-    "lets the page and its iframes claim the find and zoom shortcuts before the host acts on %s",
-    ([platform, usesMeta]) =>
+  effectIt.effect.each([
+    ["darwin", true, false],
+    ["linux", false, false],
+    ["win32", false, false],
+    ["darwin", true, true],
+    ["linux", false, true],
+    ["win32", false, true],
+  ] as const)(
+    "lets the page and its iframes claim find and zoom on %s with meta %s and detached %s",
+    ([platform, usesMeta, detached]) =>
       withManager(
         (manager) =>
           Effect.gen(function* () {
             const preview = makeFaviconWebContents();
             const send = vi.fn();
+            const mainSend = vi.fn();
+            const host = { id: 71, isDestroyed: () => false, send };
+            if (detached) {
+              yield* manager.setMainWindow({
+                isDestroyed: () => false,
+                once: vi.fn(),
+                webContents: { send: mainSend },
+              } as never);
+              yield* manager.addWebviewHost({
+                isDestroyed: () => false,
+                once: vi.fn(),
+                webContents: host,
+              } as never);
+            }
+            const routedSend = detached ? mainSend : send;
             const mainFrame = { processId: 1, routingId: 1 };
             Object.assign(preview.webContents, {
-              hostWebContents: { isDestroyed: () => false, send },
+              hostWebContents: host,
               mainFrame,
               focusedFrame: mainFrame,
             });
@@ -951,7 +973,11 @@ describe("PreviewManager", () => {
                 altKey: false,
               },
             );
-            expect(send).toHaveBeenCalledExactlyOnceWith("desktop:menu-action", "preview.find");
+            expect(routedSend).toHaveBeenCalledExactlyOnceWith(
+              detached ? "desktop:detached-panels-preview-command" : "desktop:menu-action",
+              detached ? { tabId: "tab_page_find", command: "preview.find" } : "preview.find",
+            );
+            if (detached) expect(send).not.toHaveBeenCalled();
 
             Object.assign(preview.webContents, { focusedFrame: { processId: 1, routingId: 2 } });
             beforeInput(
@@ -959,7 +985,7 @@ describe("PreviewManager", () => {
               { ...findKey, shift: false, alt: false } as never,
             );
             expect(preventDefault).not.toHaveBeenCalled();
-            expect(send).toHaveBeenCalledOnce();
+            expect(routedSend).toHaveBeenCalledOnce();
 
             Object.assign(preview.webContents, { focusedFrame: mainFrame });
             yield* manager.setForwardedShortcuts([
@@ -976,7 +1002,7 @@ describe("PreviewManager", () => {
                 altKey: true,
               },
             );
-            expect(send).toHaveBeenCalledTimes(usesMeta ? 2 : 1);
+            expect(routedSend).toHaveBeenCalledTimes(usesMeta ? 2 : 1);
           }),
         platform,
       ),

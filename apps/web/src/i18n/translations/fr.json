@@ -7813,6 +7813,7 @@
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Ouvrir dans la vue principale",
   "5ecf4ad2b003c0c6": "Garder ouvert",
+  "7df43f502580cf04": "Remettre dans le panneau",
   "c8f1a564df775b96": "Renommer",
   "59ae8adc37d6edc8": "Dupliquer",
   "0d1065ad89bd06ba": "Fermer les onglets sélectionnés",
@@ -8850,6 +8851,9 @@
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
   "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
   "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
+  "191d679d77d4fa30": "Fichier",
+  "9adb474d32ca4ce3": "Rattacher",
+  "b0bb75d07aed2952": "Cet onglet est ouvert dans sa propre fenêtre.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -23654,6 +23658,7 @@
   "4e4aef4304d3d46b": "Revenir à la fenêtre principale",
   "fdce7a834dd0dc4e": "Détacher dans une fenêtre",
   "1fc9a5b50f2757e7": "Impossible d’ouvrir la fenêtre du fil",
+  "251970aaab9d3e6a": "Ouvrir dans une nouvelle fenêtre",
   "9bcd5d376f71671d": "Cet onglet de navigateur se trouve dans la fenêtre principale",
   "8d5cae422ef84b98": "Revenir à la fenêtre principale pour voir le navigateur",
   "33f48a29f21532b7": "Fil : détacher dans une fenêtre",
