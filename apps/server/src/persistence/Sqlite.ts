@@ -22,7 +22,7 @@ import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
-export const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
+export const WAL_SIZE_LIMIT_BYTES = NodeSqliteClient.WAL_SIZE_LIMIT_BYTES;
 
 export const SqliteClientLayer = Context.Reference<typeof NodeSqliteClient.layer>(
   "t3/persistence/Sqlite/SqliteClientLayer",
@@ -153,7 +153,10 @@ const makeLayerFromPath = <E, R>(
   makeSetup: (dbPath: string) => Layer.Layer<never, E, R>,
   options?: { readonly workers?: boolean },
 ) =>
-  Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {
+  Effect.fn("makeSqlitePersistenceLive")(function* (
+    dbPath: string,
+    checkpointAdditionalPaths: ReadonlyArray<string> = [],
+  ) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const sqliteClientLayer = yield* SqliteClientLayer;
@@ -194,6 +197,7 @@ const makeLayerFromPath = <E, R>(
               writerWorker: true,
             }
           : {}),
+        checkpointAdditionalPaths,
         spanAttributes: {
           "db.name": path.basename(dbPath),
           "service.name": "t3code-server",
@@ -214,13 +218,16 @@ export const layerMemory = Layer.provideMerge(
 );
 
 const makeLayerConfig = <E, R>(
-  fromPath: (dbPath: string) => Layer.Layer<SqlClient.SqlClient, E, R>,
+  fromPath: (
+    dbPath: string,
+    checkpointAdditionalPaths: ReadonlyArray<string>,
+  ) => Layer.Layer<SqlClient.SqlClient, E, R>,
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const { dbPath } = yield* ServerConfig.ServerConfig;
+      const { dbPath, archiveDbPath } = yield* ServerConfig.ServerConfig;
       yield* initializeV2Database(dbPath);
-      return fromPath(dbPath);
+      return fromPath(dbPath, [archiveDbPath]);
     }),
   );
 

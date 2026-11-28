@@ -19,6 +19,7 @@ import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenanc
 import * as ServerSettings from "../serverSettings.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
 import * as DatabaseStorage from "./DatabaseStorage.ts";
+import { makeIncrementalVacuum, RECLAIM_BATCH_SIZE } from "./incrementalVacuum.ts";
 import * as Sqlite from "./Sqlite.ts";
 
 const freePages = Effect.map(
@@ -80,6 +81,46 @@ it.effect.each([false, true])("returns freed pages online without losing data (f
     assert.equal(spans[1]?.attributes.get("db.reclaimed_pages"), before - 1024);
     assert.deepEqual(yield* sql`SELECT value FROM retained`, [{ value: "keep" }]);
   }).pipe(Effect.provide(storageLayer(file))),
+);
+
+it.effect("periodic vacuum rests block lifecycle batches but leave the writer available", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const storage = yield* DatabaseStorage.DatabaseStorage;
+    const config = yield* ServerConfig.ServerConfig;
+    yield* sql`CREATE TABLE retained (value TEXT)`;
+    yield* sql`CREATE TABLE discarded (value BLOB)`;
+    yield* sql`INSERT INTO discarded VALUES (zeroblob(131072))`;
+    yield* sql`DROP TABLE discarded`;
+    const before = yield* freePages;
+    const resting = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const clock = yield* Clock.Clock;
+    const periodic = yield* storage.reclaim.pipe(
+      Effect.provideService(Clock.Clock, {
+        ...clock,
+        sleep: () =>
+          Deferred.succeed(resting, undefined).pipe(Effect.andThen(Deferred.await(resume))),
+      }),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(resting);
+    const reclaim = yield* makeIncrementalVacuum({
+      schema: "main",
+      dbPath: config.dbPath,
+      pageLimit: Effect.succeed(RECLAIM_BATCH_SIZE),
+    });
+    const lifecycle = yield* reclaim.pipe(
+      Effect.provideService(Clock.Clock, { ...clock, sleep: () => Effect.yieldNow }),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* sql`INSERT INTO retained VALUES ('foreground')`;
+    assert.equal(before - (yield* freePages), RECLAIM_BATCH_SIZE);
+    yield* Deferred.succeed(resume, undefined);
+    yield* Fiber.join(lifecycle);
+    yield* Fiber.join(periodic);
+    assert.equal(yield* freePages, 0);
+  }).pipe(Effect.provide(Layer.merge(storageLayer(false), NodeServices.layer))),
 );
 
 it.effect("stops shrinking while the WAL is over its limit, then carries on", () =>

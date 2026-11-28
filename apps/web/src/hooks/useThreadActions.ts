@@ -45,7 +45,10 @@ import {
   readArchivedThreadShells,
   refreshArchivedThreadsForEnvironment,
 } from "../lib/archivedThreadsState";
-import { permanentlyDiscardComposerDraft } from "../lib/composerDraftUploads";
+import {
+  releaseArchivedComposerDraftUploads,
+  permanentlyDiscardComposerDraft,
+} from "../lib/composerDraftUploads";
 import { announce } from "../lib/announce";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { readLocalApi } from "../localApi";
@@ -524,6 +527,7 @@ export function useThreadActions() {
       markThreadVisited(scopedThreadKey(threadRef), wokeAt);
     }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
+    releaseArchivedComposerDraftUploads(threadRef);
     opts.onArchived?.();
     showThreadUndoNotice({
       action: "Archived",

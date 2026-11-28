@@ -4170,6 +4170,7 @@
   "dca14d90e7fef651": ["Thread konnte nicht geladen werden: ", ["cause"]],
   "2eb4c8fb1748b5c1": ["Thread konnte nicht gespeichert werden: ", ["cause"]],
   "ea0e4080a997ec01": ["Thread konnte nicht entfernt werden: ", ["cause"]],
+  "d3022eaeb515c439": ["Threads konnten nicht aufgelistet werden: ", ["cause"]],
   "0e79a773a0e2487c": ["Serverkonfiguration konnte nicht geladen werden: ", ["cause"]],
   "ab4a9d37b2b61e9c": ["Serverkonfiguration konnte nicht gespeichert werden: ", ["cause"]],
   "1ebdd631272d5865": ["VCS-Refs konnten nicht geladen werden: ", ["cause"]],

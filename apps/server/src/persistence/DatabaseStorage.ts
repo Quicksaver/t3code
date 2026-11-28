@@ -23,15 +23,11 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
-import { WAL_SIZE_LIMIT_BYTES } from "./Sqlite.ts";
+import { makeIncrementalVacuum } from "./incrementalVacuum.ts";
 import { forkParked } from "../serverActivation.ts";
 
 // Without a backlog, new writes soon reuse free pages, so return only a few each minute.
 const RECLAIM_PAGES_PER_PASS = 1024;
-// A bigger batch costs about as much per page and only makes foreground writes wait longer.
-const RECLAIM_BATCH_SIZE = 4;
-// Freeing a page can take 0.02 ms or over 1 ms. Resting 3x as long holds the writer 25% of the time.
-const RECLAIM_REST_FACTOR = 3;
 const COMPACTION_INTERVAL = Duration.hours(6);
 // Below this, old steps cost too little to delete.
 const MIN_BYTES_TO_PRUNE_STEPS = 1024 ** 3;
@@ -136,70 +132,22 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("Database storage inspection failed", { cause })),
   );
 
-  // SQLite keeps the WAL beside the resolved file, not beside a symlink to it.
-  const walPath = `${yield* fs.realPath(config.dbPath).pipe(Effect.orElseSucceed(() => config.dbPath))}-wal`;
-  const walOverLimit = fs.stat(walPath).pipe(
-    Effect.map((wal) => Number(wal.size) > WAL_SIZE_LIMIT_BYTES),
-    Effect.orElseSucceed(() => false),
-  );
-
-  const reclaim = Effect.suspend(() => {
-    let reclaimed = 0;
-    let heldMs = 0;
-    // Waiting for the writer is interruptible. Once posted, count the completed write before stopping.
-    const reclaimBatch = Effect.fnUntraced(function* (pages: number) {
-      const writer = yield* sql.reserve;
-      const startedAt = yield* Clock.monotonicTimeNanos;
-      const freed = yield* writer
-        .execute(`PRAGMA incremental_vacuum(${pages})`, [], undefined)
-        .pipe(
-          Effect.map((rows) => {
-            reclaimed += rows.length;
-            return rows.length;
-          }),
-          Effect.uninterruptible,
-        );
-      heldMs = Number((yield* Clock.monotonicTimeNanos) - startedAt) / 1_000_000;
-      return freed;
-    }, Effect.scoped);
-    return Effect.gen(function* () {
+  const reclaim = (yield* makeIncrementalVacuum({
+    dbPath: config.dbPath,
+    schema: "main",
+    publishStatus,
+    pageLimit: Effect.gen(function* () {
       const { incrementalVacuum, pageSize } = yield* readLayout;
-      if (!incrementalVacuum) return;
+      if (!incrementalVacuum) return 0;
       const pages = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
       const free = pages[0]?.freelist_count ?? 0;
       const backlog = free * pageSize >= DATABASE_COMPACTION_RECOMMENDED_BYTES;
-      const limit = backlog ? free : Math.min(free, RECLAIM_PAGES_PER_PASS);
-      let publishedAt = yield* Clock.monotonicTimeNanos;
-      let walCheckedAt: bigint | undefined;
-      while (reclaimed < limit) {
-        // Immediately rejoining the writer queue increases foreground write latency.
-        if (reclaimed > 0) yield* Effect.sleep(Math.max(2, heldMs * RECLAIM_REST_FACTOR));
-        const now = yield* Clock.monotonicTimeNanos;
-        // Giving back a backlog can take hours. Settings shows it shrink.
-        if (now - publishedAt >= 60_000_000_000n) {
-          yield* publishStatus;
-          publishedAt = now;
-        }
-        const batch = Math.min(RECLAIM_BATCH_SIZE, limit - reclaimed);
-        // A foreground write can reuse free pages between batches.
-        if ((yield* reclaimBatch(batch)) < batch) break;
-        // While a reader holds a snapshot, as the launcher's backup before an update does, the WAL only
-        // grows. Checked after a batch, because it takes a commit to shrink the file once the reader ends.
-        if (walCheckedAt === undefined || now - walCheckedAt >= 1_000_000_000n) {
-          walCheckedAt = now;
-          if (yield* walOverLimit) break;
-        }
-      }
-    }).pipe(
-      Effect.ensuring(
-        Effect.suspend(() => Effect.annotateCurrentSpan("db.reclaimed_pages", reclaimed)),
-      ),
-      Effect.catch((cause) => Effect.logWarning("Database space reclamation failed", { cause })),
-      // The pass owns the span; tracing each batch floods the server trace.
-      Effect.withTracerEnabled(false),
-      Effect.withSpan("DatabaseStorage.reclaim"),
-    );
-  });
+      return backlog ? free : Math.min(free, RECLAIM_PAGES_PER_PASS);
+    }),
+  })).pipe(
+    Effect.asVoid,
+    Effect.catch((cause) => Effect.logWarning("Database space reclamation failed", { cause })),
+  );
 
   // Even a pass that deletes nothing scans the event store. Persist completion
   // so restarting does not trigger another scan before the six-hour interval.

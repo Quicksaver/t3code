@@ -8,6 +8,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "./ProjectionStore.ts";
 import { DEFERRED_WORK_ITEM_TYPES, STEP_NODE_ITEM_TYPES } from "./threadHistoryPaging.ts";
 import { expireToolItemOutput } from "./toolItemStorage.ts";
+import type { ThreadColdStorageShape } from "./ThreadColdStorage.ts";
 
 // A subagent's answer is stored in its parent, so its own steps age out first.
 const SUBAGENT_IDLE_DAYS = 2;
@@ -56,7 +57,10 @@ export const shownThreads = (sql: SqlClient.SqlClient) => sql`shown(thread_id) A
  * Deletes tool calls, their output and reasoning that nobody reads anymore. Messages, answers,
  * failed steps, checkpoints and anything the timeline shows inline stay.
  */
-export const makeStepRetention = (sql: SqlClient.SqlClient) => {
+export const makeStepRetention = (
+  sql: SqlClient.SqlClient,
+  tryLeaseHot: ThreadColdStorageShape["tryLeaseHot"],
+) => {
   const stepTypes = sql.in(DEFERRED_WORK_ITEM_TYPES);
   // Both rules check this again in their write, since a pass runs for hours beside new forks.
   const protectedThread = sql`(
@@ -116,39 +120,44 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
       yield* betweenPages;
       for (const thread of threads) {
         if (thread.idle !== 1) continue;
-        for (;;) {
-          const removed = yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const rows = yield* sql<{ readonly id: string; readonly node_id: string | null }>`
-                DELETE FROM orchestration_v2_projection_turn_items
-                WHERE rowid IN (
-                  SELECT rowid FROM orchestration_v2_projection_turn_items
-                    INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
-                  WHERE thread_id = ${thread.thread_id} AND type IN ${stepTypes} AND ${unread}
-                  LIMIT ${STEP_BATCH_SIZE}
+        const deletePage = sql.withTransaction(
+          Effect.gen(function* () {
+            const rows = yield* sql<{ readonly id: string; readonly node_id: string | null }>`
+              DELETE FROM orchestration_v2_projection_turn_items
+              WHERE rowid IN (
+                SELECT rowid FROM orchestration_v2_projection_turn_items
+                  INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+                WHERE thread_id = ${thread.thread_id} AND type IN ${stepTypes} AND ${unread}
+                LIMIT ${STEP_BATCH_SIZE}
+              )
+                -- The thread may have woken or been forked since it was read.
+                AND EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_threads AS thread
+                  WHERE thread.thread_id = ${thread.thread_id}
+                    AND thread.updated_at = ${thread.updated_at}
+                    AND NOT ${protectedThread} AND NOT ${working}
                 )
-                  -- The thread may have woken or been forked since it was read.
-                  AND EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_threads AS thread
-                    WHERE thread.thread_id = ${thread.thread_id}
-                      AND thread.updated_at = ${thread.updated_at}
-                      AND NOT ${protectedThread} AND NOT ${working}
-                  )
-                RETURNING turn_item_id AS id, node_id
-              `;
-              if (rows.length === 0) return 0;
-              yield* sql`
-                DELETE FROM orchestration_v2_turn_item_positions
-                WHERE thread_id = ${thread.thread_id}
-                  AND turn_item_id IN ${sql.in(rows.map((row) => row.id))}
-              `;
-              yield* sql`
-                DELETE FROM orchestration_v2_projection_nodes
-                WHERE node_id IN ${sql.in(rows.flatMap((row) => row.node_id ?? []))}
-                  AND kind IN ('tool_call', 'reasoning')
-              `;
-              return rows.length;
-            }),
+              RETURNING turn_item_id AS id, node_id
+            `;
+            if (rows.length === 0) return 0;
+            yield* sql`
+              DELETE FROM orchestration_v2_turn_item_positions
+              WHERE thread_id = ${thread.thread_id}
+                AND turn_item_id IN ${sql.in(rows.map((row) => row.id))}
+            `;
+            yield* sql`
+              DELETE FROM orchestration_v2_projection_nodes
+              WHERE node_id IN ${sql.in(rows.flatMap((row) => row.node_id ?? []))}
+                AND kind IN ('tool_call', 'reasoning')
+            `;
+            return rows.length;
+          }),
+        );
+        for (;;) {
+          const removed = yield* Effect.scoped(
+            Effect.flatMap(tryLeaseHot(thread.thread_id), (held) =>
+              held ? deletePage : Effect.succeed(0),
+            ),
           );
           deleted += removed;
           yield* Effect.yieldNow;
@@ -217,7 +226,9 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
         ON CONFLICT (projection_name) DO UPDATE SET
           last_sequence = excluded.last_sequence, updated_at = excluded.updated_at
       `;
-      for (let cursor = after; ;) {
+      // Keep the read and its progress mark together. A cold or partly restored page looks empty.
+      const expirePage = Effect.fnUntraced(function* (cursor: number) {
+        if (!(yield* tryLeaseHot(threadId))) return;
         const rows = yield* sql<{
           readonly row_id: number;
           readonly ordinal: number;
@@ -252,12 +263,17 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
           ];
         });
         const done = rows.length < OUTPUT_PAGE_SIZE;
-        cursor = rows.at(-1)?.ordinal ?? cursor;
-        yield* sql.batch([...updates, mark(done ? before : cursor)]).pipe(sql.withTransaction);
+        const next = done ? before : rows.at(-1)!.ordinal;
+        yield* sql.batch([...updates, mark(next)]).pipe(sql.withTransaction);
         expired += updates.length;
+        return next;
+      }, Effect.scoped);
+      for (let cursor = after; cursor < before;) {
+        const next = yield* expirePage(cursor);
+        if (next === undefined) break;
+        cursor = next;
         yield* Effect.yieldNow;
         yield* betweenPages;
-        if (done) break;
       }
     }
     return expired;
@@ -296,23 +312,33 @@ export const makeStepRetention = (sql: SqlClient.SqlClient) => {
       const nodes = yield* sql<{
         readonly row_id: number;
         readonly node_id: string;
+        readonly thread_id: string;
         readonly rebuilt: number;
       }>`
-        SELECT node.rowid AS row_id, node.node_id, ${rebuilt} AS rebuilt
+        SELECT node.rowid AS row_id, node.thread_id, node.node_id, ${rebuilt} AS rebuilt
         FROM orchestration_v2_projection_nodes AS node
         WHERE node.rowid < ${cursor}
         ORDER BY node.rowid DESC LIMIT ${NODE_PAGE_SIZE}
       `.pipe(NodeSqliteClient.readOnly);
-      const nodeIds = nodes.filter((node) => node.rebuilt === 1).map((node) => node.node_id);
+      const candidates = nodes.filter((node) => node.rebuilt === 1);
       yield* Effect.yieldNow;
-      if (nodeIds.length > 0) {
-        // Other writes ran since the read, and a new node can hold a deleted one's rowid.
-        const rows = yield* sql`
-          DELETE FROM orchestration_v2_projection_nodes AS node
-          WHERE node.node_id IN ${sql.in(nodeIds)} AND ${rebuilt}
-          RETURNING 1
-        `;
-        deleted += rows.length;
+      if (candidates.length > 0) {
+        deleted += yield* Effect.scoped(
+          Effect.gen(function* () {
+            const nodeIds: string[] = [];
+            for (const [threadId, group] of Map.groupBy(candidates, (node) => node.thread_id)) {
+              if (yield* tryLeaseHot(threadId)) nodeIds.push(...group.map((node) => node.node_id));
+            }
+            if (nodeIds.length === 0) return 0;
+            // Other writes ran since the read, and a new node can hold a deleted one's rowid.
+            const rows = yield* sql`
+              DELETE FROM orchestration_v2_projection_nodes AS node
+              WHERE node.node_id IN ${sql.in(nodeIds)} AND ${rebuilt}
+              RETURNING 1
+            `;
+            return rows.length;
+          }),
+        );
         yield* Effect.yieldNow;
       }
       yield* betweenPages;

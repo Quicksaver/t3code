@@ -22,6 +22,7 @@ import {
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
+  type OrchestrationV2ActiveThreadIds,
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
   isProviderNativeSubagentThread,
@@ -43,6 +44,7 @@ import {
   OrchestrationV2RunJson as OrchestrationV2RunJsonSchema,
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
+  OrchestrationV2ThreadShellJson as OrchestrationV2ThreadShellJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   orchestrationV2RunWorkStartedAt,
@@ -892,6 +894,9 @@ export interface OlderSettledThreadsListing {
 }
 
 export interface ProjectionStoreV2Shape {
+  readonly getActiveThreadIds: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<OrchestrationV2ActiveThreadIds, ProjectionStoreV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
@@ -1866,7 +1871,43 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "runningSubagentCount"
   >;
 
+// Shell fields derived from child rows. ThreadColdStorage freezes them when
+// the rows move to cold storage; the thread payload stays live.
+const COLD_SHELL_DERIVED_FIELDS = [
+  "latestRunId",
+  "latestRunRequestedAt",
+  "latestRunStartedAt",
+  "latestRunCompletedAt",
+  "latestRunStopRequested",
+  "latestRunBackgroundWake",
+  "latestRunQuiet",
+  "activeRunId",
+  "activityRunStatus",
+  "activityRunStartedAt",
+  "blockedOnThreadWait",
+  "status",
+  "lastError",
+  "lastErrorClass",
+  "lastErrorCode",
+  "usageLimitResetAt",
+  "pendingRuntimeRequest",
+  "latestVisibleMessage",
+  "latestUserMessageAt",
+  "latestUserAuthoredMessageAt",
+  "hasActionableProposedPlan",
+  "pendingBackgroundTasks",
+  "runningSubagentCount",
+  "providerInstanceHistory",
+  "itemCount",
+  "visibleItemCount",
+] as const satisfies ReadonlyArray<keyof OrchestrationV2ThreadShell>;
+
+const decodeColdShell = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2ThreadShellJsonSchema),
+);
+
 type ShellThreadRow = {
+  readonly cold_shell_json: string | null;
   readonly thread_id: string;
   readonly payload_json: string;
   readonly updated_at: string;
@@ -3079,7 +3120,7 @@ const INLINE_WORK_OUTPUT = new RegExp(
 const TOOL_NAME_PREFIX = /"toolName":"/i;
 const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.widget.set)"/is;
 
-const isInlineWorkOutput = (payloadJson: string) => {
+export const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
   const toolName = TOOL_NAME_PREFIX.exec(payloadJson);
   return (
@@ -13226,6 +13267,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               t.thread_id,
               t.payload_json,
               t.updated_at,
+              CASE WHEN t.archived_at IS NOT NULL THEN (
+                SELECT shell_json FROM thread_archive_manifests
+                WHERE thread_id = t.thread_id AND status IN ('moving', 'cold')
+              ) END AS cold_shell_json,
               ${inheritsShellHistory} AS inherits_history,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
@@ -14194,6 +14239,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         activityRunStartedAt: startedAt === null ? null : DateTime.makeUnsafe(startedAt),
       };
     };
+    const withColdShellSummary = (shell: OrchestrationV2ThreadShell, summary: string) =>
+      decodeColdShell(summary).pipe(
+        Effect.map((frozen) => {
+          const derived: Partial<OrchestrationV2ThreadShell> = {};
+          for (const field of COLD_SHELL_DERIVED_FIELDS) {
+            if (frozen[field] !== undefined) Object.assign(derived, { [field]: frozen[field] });
+          }
+          return { ...shell, ...derived };
+        }),
+        Effect.orElseSucceed(() => shell),
+      );
 
     const shellSnapshotReadError = (cause: unknown) =>
       new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
@@ -14269,7 +14325,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id = fork.sourceId;
           }
         }
-        shells.push(shellFromState({ state, visibleItemCount }));
+        const shell = shellFromState({ state, visibleItemCount });
+        shells.push(
+          row.cold_shell_json === null
+            ? shell
+            : yield* withColdShellSummary(shell, row.cold_shell_json),
+        );
       }
       return shells;
     });
@@ -14610,6 +14671,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql.withTransaction,
       Effect.mapError(shellSnapshotReadError),
     );
+
+    const getActiveThreadIds = Effect.fn("ProjectionStore.getActiveThreadIds")(function* (
+      threadIds: ReadonlyArray<ThreadId>,
+    ) {
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const rows = yield* sql<{ readonly thread_id: string }>`
+          SELECT thread_id FROM orchestration_v2_projection_threads
+          WHERE thread_id IN ${sql.in(threadIds)} AND deleted_at IS NULL AND archived_at IS NULL
+        `;
+          const sequence = yield* sql<{ readonly sequence: number | null }>`
+          SELECT MAX(sequence) AS sequence
+          FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
+          WHERE aggregate_kind = 'project'
+            OR (application_event_version = 2 AND aggregate_kind = 'thread')
+        `;
+          return {
+            snapshotSequence: sequence[0]?.sequence ?? 0,
+            threadIds: rows.map((row) => ThreadId.make(row.thread_id)),
+          };
+        }),
+      );
+    }, Effect.mapError(shellSnapshotReadError));
 
     const listActiveSubagentThreadIds = Effect.fn("ProjectionStore.listActiveSubagentThreadIds")(
       function* () {
@@ -15061,6 +15145,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
       listActiveThreadPage: readOnReader(listActiveThreadPage),
+      getActiveThreadIds: readOnReader(getActiveThreadIds),
       readShellSnapshot: readOnReader(readShellSnapshot),
       listOlderSettledThreads: readOnReader(listOlderSettledThreads),
       getThreadShell: readOnReader(getThreadShell),

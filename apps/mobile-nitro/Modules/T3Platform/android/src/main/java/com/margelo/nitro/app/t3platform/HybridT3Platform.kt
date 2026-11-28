@@ -225,6 +225,12 @@ class HybridT3Platform : HybridT3PlatformSpec() {
       ArrayBuffer.copy(ByteBuffer.wrap(bytes))
     }
 
+  override fun listCacheFiles(path: String): Promise<Array<String>> =
+    Promise.async {
+      val directory = cacheFile(path)
+      if (!directory.exists()) emptyArray() else checkNotNull(directory.list())
+    }
+
   override fun cacheFilesSize(path: String): Promise<Double> =
     Promise.async {
       val file = cacheFile(path)

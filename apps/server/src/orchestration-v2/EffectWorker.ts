@@ -33,6 +33,7 @@ import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
+import * as ThreadColdStorage from "./ThreadColdStorage.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -115,6 +116,7 @@ export const layerExecutor: Layer.Layer<
   Effect.gen(function* () {
     const runFinalization = yield* RunFinalizationService.RunFinalizationService;
     const resourceCleanup = yield* ResourceCleanupService.ResourceCleanupService;
+    const coldStorage = yield* ThreadColdStorage.ThreadColdStorage;
     const checkpointRollback = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const providerTurnControl = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
@@ -720,18 +722,37 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           }
+          case "thread.cold-archive":
+            return coldStorage
+              .archive(
+                effect.threadId,
+                // Import any V1 transcript first so the bundle holds the complete conversation.
+                threads.ensureLegacyTranscript(effect.threadId),
+              )
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationEffectExecutionError({
+                      effectId: effect.id,
+                      effectType: effect.request.type,
+                      cause,
+                    }),
+                ),
+              );
           case "thread-content.purge":
-            return projectionMaintenance.purgeDeletedThread(effect.threadId).pipe(
-              Effect.asVoid,
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
+          case "thread.storage-purge":
+            return coldStorage
+              .purge(effect.threadId, projectionMaintenance.purgeDeletedThread)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationEffectExecutionError({
+                      effectId: effect.id,
+                      effectType: effect.request.type,
+                      cause,
+                    }),
+                ),
+              );
           case "subagent-threads.cascade":
             return threads
               .cascadeSubagentLifecycle({
@@ -975,23 +996,9 @@ export const layerWithOptions = (
           ? requeueClaim(effect, cause)
           : terminalizeClaim(effect, cause);
 
-      // The worker probes for work repeatedly, including when the outbox is empty.
-      const runOnce = Effect.fnUntraced(
-        function* ({ launchSlot, ...filter }: ClaimFilter = {}) {
-          const claimExit = yield* Effect.exit(outbox.claimNext({ workerId, ...filter }));
-          yield* increment(orchestrationEffectClaimsTotal, {
-            result: Exit.isFailure(claimExit)
-              ? "error"
-              : Option.isNone(claimExit.value)
-                ? "empty"
-                : "claimed",
-          });
-          if (Exit.isFailure(claimExit)) return yield* Effect.failCause(claimExit.cause);
-          const claimed = claimExit.value;
-          if (Option.isNone(claimed)) {
-            return false;
-          }
-          const effect = claimed.value;
+      const coldStorage = yield* ThreadColdStorage.ThreadColdStorage;
+      const runClaim = Effect.fnUntraced(
+        function* (effect: EffectOutbox.OrchestrationEffectV2, launchSlot: LaunchSlot | undefined) {
           // Arm cancellation before rereading durable state to close the read-to-registration race.
           const cancellation = outbox
             .awaitCancellation(effect.id)
@@ -1112,6 +1119,36 @@ export const layerWithOptions = (
             });
           }
           return true;
+        },
+        (execution, effect) => {
+          switch (effect.request.type) {
+            case "thread.cold-archive":
+            case "thread.storage-purge":
+            case "thread-content.purge":
+              return execution.pipe(Effect.ensuring(coldStorage.requestCompaction));
+            default:
+              return execution;
+          }
+        },
+      );
+
+      // The worker probes for work repeatedly, including when the outbox is empty.
+      const runOnce = Effect.fnUntraced(
+        function* ({ launchSlot, ...filter }: ClaimFilter = {}) {
+          const claimExit = yield* Effect.exit(outbox.claimNext({ workerId, ...filter }));
+          yield* increment(orchestrationEffectClaimsTotal, {
+            result: Exit.isFailure(claimExit)
+              ? "error"
+              : Option.isNone(claimExit.value)
+                ? "empty"
+                : "claimed",
+          });
+          if (Exit.isFailure(claimExit)) return yield* Effect.failCause(claimExit.cause);
+          const claimed = claimExit.value;
+          if (Option.isNone(claimed)) {
+            return false;
+          }
+          return yield* runClaim(claimed.value, launchSlot);
         },
         (effect, _filter?: ClaimFilter) =>
           effect.pipe(

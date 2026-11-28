@@ -19,6 +19,7 @@ Install the `t3` CLI first ([Command line](./install.md#command-line)), then run
 
 - Pairing codes are never written to logs; run `t3 pair` or `t3 up` on the host to connect a device.
 - `t3 update` asks before restarting (pass `--yes` in scripts). Pin a version with `t3 update 0.0.42`, switch tracks with `--channel nightly`, or downgrade with `--allow-downgrade`.
+- Versions without compressed archive storage cannot read archived conversations once a newer version has compressed them, including conversations archived before you updated. Unarchive any conversations you need before downgrading; changing the version alone does not restore archived history.
 
 ## Local network access
 
@@ -99,9 +100,13 @@ T3 Code automatically prunes old internal history while keeping conversations. T
 
 Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats and anything a live fork still shows stay. Turning it off stops the deletion but does not bring anything back. The provider's own session files are separate and are not changed.
 
+Cleanup skips conversations while they are in compressed storage. Opening an archived conversation can restore it temporarily, even if it stays on the Archive list. The same cleanup rules then apply. Archiving and reopening a conversation cannot recover tool calls that cleanup already deleted.
+
 With or without it, very long tool input and output is shortened when it is saved.
 
-T3 Code returns freed space to the disk in the background while you keep working. With 1 GiB or more to return, that takes minutes to a few hours. To get it back at once, use **Reclaim** in **Settings → Maintenance** on any client. T3 Code on that machine goes offline for a few minutes, and running agents stop. Databases from older versions never shrink on their own until you do this once.
+T3 Code returns freed space to disk in the background while you keep working. With 1 GiB or more to return, that takes minutes to a few hours. To reclaim space in the main database immediately, use **Reclaim** in **Settings → Maintenance** on any client. T3 Code on that machine goes offline for a few minutes, and running agents stop. Main databases from older versions may need this once before they can shrink automatically.
+
+The archive uses a separate file. T3 Code reuses free space there and can shrink the file after archive and deletion work finishes. **Reclaim** leaves that file alone.
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 

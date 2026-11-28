@@ -437,6 +437,13 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
               threadCache.set(key, snapshot);
               return true;
             }),
+          listThreadIds: (environmentId) =>
+            Effect.sync(() => {
+              const prefix = `${environmentId}::`;
+              return Array.from(threadCache).flatMap(([key, snapshot]) =>
+                key.startsWith(prefix) ? [snapshot.projection.thread.id] : [],
+              );
+            }),
           removeThread: (environmentId, threadId) =>
             Effect.sync(() => {
               counters.threadRemoves += 1;

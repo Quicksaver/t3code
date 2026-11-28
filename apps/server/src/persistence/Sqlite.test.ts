@@ -194,3 +194,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
     }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
   );
 });
+
+it.effect("preserves FULL auto-vacuum on an existing database", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-vacuum-" });
+    const dbPath = path.join(tempDir, "state.sqlite");
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA auto_vacuum = FULL`;
+      yield* sql`CREATE TABLE existing_content(id INTEGER PRIMARY KEY)`;
+      yield* sql`INSERT INTO existing_content VALUES (1)`;
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const mode = yield* sql<{ readonly auto_vacuum: number }>`PRAGMA auto_vacuum`;
+      assert.equal(mode[0]?.auto_vacuum, 1);
+      assert.deepEqual([...(yield* sql`SELECT id FROM existing_content`)], [{ id: 1 }]);
+    }).pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

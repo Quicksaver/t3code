@@ -96,6 +96,7 @@ const management = Layer.effect(
     return ThreadManagementService.ThreadManagementService.of({
       ...threads,
       ensureLegacyTranscript: () => Effect.void,
+      withThreadReadable: (_threadId, read) => read,
       streamStoredEventsFrom: (input) =>
         input?.threadId === BODIES ? Stream.fromIterable(bodiesLiveTail()) : Stream.empty,
     });
