@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/platform";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
 import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ServerConfig, ServerProviders } from "@t3tools/contracts";
+import { EnvironmentId, ServerConfig, ServerProviders, ThreadId } from "@t3tools/contracts";
 import { ServerSettingsFullWire } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -266,8 +266,9 @@ const paths = {
   shell: (environmentId: EnvironmentId) => `${paths.environment(environmentId)}/shell.json`,
   serverConfig: (environmentId: EnvironmentId) =>
     `${paths.environment(environmentId)}/server-config.json`,
+  threads: (environmentId: EnvironmentId) => `${paths.environment(environmentId)}/threads`,
   thread: (environmentId: EnvironmentId, threadId: string) =>
-    `${paths.environment(environmentId)}/threads/${encodeURIComponent(threadId)}.json`,
+    `${paths.threads(environmentId)}/${encodeURIComponent(threadId)}.json`,
 };
 
 const sharedQueryStore = createEnvironmentQueryStore({
@@ -332,7 +333,31 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
     format: "compact",
     yieldToHost: yieldToScrollIdle,
   });
-  const threadWriteOrder = makeThreadCacheWriteOrder();
+  const pendingThreadSaves = makeThreadCacheWriteOrder();
+  const scheduleThreadSave: NonNullable<
+    Persistence.EnvironmentCacheStore["Service"]["scheduleThreadSave"]
+  > = Effect.fn("NitroCache.scheduleThreadSave")((environmentId, snapshot, commit) => {
+    const threadId = snapshot.projection.thread.id;
+    return pendingThreadSaves.save(environmentId, threadId, (isLatest) =>
+      Effect.gen(function* () {
+        // Let open and live bursts settle without holding up archive eviction.
+        yield* Effect.sleep("1200 millis");
+        if (!isLatest()) return false;
+        yield* waitUntilScrollIdle;
+        if (!isLatest()) return false;
+        const encoded = yield* encodeThread({ environmentId, threadId, snapshot }).pipe(
+          Effect.mapError(persistenceError("save-thread")),
+        );
+        const path = paths.thread(environmentId, threadId);
+        // A thread now too large to keep must not reopen from an older copy.
+        const operation = Option.match(encoded, {
+          onNone: () => remove(path, "save-thread"),
+          onSome: (payload) => write(path, payload, "save-thread"),
+        });
+        return yield* commit(operation, isLatest);
+      }),
+    );
+  });
   return Persistence.EnvironmentCacheStore.of({
     loadShell: Effect.fn("NitroCache.loadShell")((environmentId) =>
       read(paths.shell(environmentId), "load-shell").pipe(
@@ -379,30 +404,25 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
             : Option.none(),
       }),
     ),
-    saveThread: Effect.fn("NitroCache.saveThread")(function* (environmentId, snapshot) {
-      const threadId = snapshot.projection.thread.id;
-      yield* threadWriteOrder.save(environmentId, threadId, (isLatest) =>
-        Effect.gen(function* () {
-          // Let thread open and live delta bursts settle before Schema-encoding large projections.
-          yield* Effect.sleep("1200 millis");
-          if (!isLatest()) return;
-          yield* waitUntilScrollIdle;
-          if (!isLatest()) return;
-          const encoded = yield* encodeThread({ environmentId, threadId, snapshot }).pipe(
-            Effect.mapError(persistenceError("save-thread")),
-          );
-          if (!isLatest()) return;
-          const path = paths.thread(environmentId, threadId);
-          // A thread now too large to keep must not reopen from an older copy.
-          yield* Option.match(encoded, {
-            onNone: () => remove(path, "save-thread"),
-            onSome: (payload) => write(path, payload, "save-thread"),
-          });
-        }),
-      );
-    }),
+    scheduleThreadSave,
+    saveThread: Effect.fn("NitroCache.saveThread")((environmentId, snapshot) =>
+      scheduleThreadSave(environmentId, snapshot, (operation, isLatest) =>
+        isLatest() ? Effect.as(operation, true) : Effect.succeed(false),
+      ).pipe(Effect.asVoid),
+    ),
+    listThreadIds: Effect.fn("NitroCache.listThreadIds")((environmentId) =>
+      Effect.tryPromise({
+        try: async () => {
+          const names = await t3Platform().listCacheFiles(paths.threads(environmentId));
+          return names
+            .filter((name) => name.endsWith(".json"))
+            .map((name) => ThreadId.make(decodeURIComponent(name.slice(0, -5))));
+        },
+        catch: persistenceError("list-threads"),
+      }),
+    ),
     removeThread: Effect.fn("NitroCache.removeThread")((environmentId, threadId) => {
-      threadWriteOrder.removeThread(environmentId, threadId);
+      pendingThreadSaves.removeThread(environmentId, threadId);
       return remove(paths.thread(environmentId, threadId), "remove-thread");
     }),
     loadServerConfig: Effect.fn("NitroCache.loadServerConfig")((environmentId) =>
@@ -438,7 +458,7 @@ export const layer = Layer.sync(Persistence.EnvironmentCacheStore, () => {
     removeVcsRefs: Effect.fn("NitroCache.removeVcsRefs")(() => Effect.void),
     clearVcsRefs: Effect.fn("NitroCache.clearVcsRefs")(() => Effect.void),
     clear: Effect.fn("NitroCache.clear")((environmentId) => {
-      threadWriteOrder.clearEnvironment(environmentId);
+      pendingThreadSaves.clearEnvironment(environmentId);
       sharedQueryStore.clearEnvironment(environmentId);
       return remove(paths.environment(environmentId), "clear-environment");
     }),

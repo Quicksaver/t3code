@@ -1,3 +1,4 @@
+import { makeInMemoryStorage } from "../../testkit/FakePlatform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -177,11 +178,13 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   const shells = EnvironmentShells.EnvironmentShells.of({
     changes: shellChanges,
   });
+  const cache = makeInMemoryStorage();
   const runtime = Atom.runtime(
     ThreadCommandQueue.layer.pipe(
       Layer.provide(Layer.succeed(EnvironmentShells.EnvironmentShells, shells)),
       Layer.provideMerge(
         Layer.mergeAll(
+          cache.makeLayer(),
           Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
             run: (_environmentId, effect) =>
               Effect.provideService(
@@ -230,6 +233,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
       Effect.andThen(Effect.sync(() => registry.set(statusAtom(ENVIRONMENT_ID), status))),
     );
   return {
+    cache,
     registry,
     commands,
     snapshotAtom,
@@ -269,6 +273,7 @@ it.effect("retries the committed archive after the parent leaves the list", () =
     });
     yield* Deferred.fail(reply, pending);
     expect(yield* Fiber.join(archive)).toEqual({ sequence: 42 });
+    expect(h.cache.counters.threadRemoves).toBe(1);
     h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), { ...SNAPSHOT, threads: [] });
     const retry = notices.shift()!();
     const next = yield* Queue.take(h.requests);

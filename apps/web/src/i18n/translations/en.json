@@ -8604,6 +8604,7 @@
   "dca14d90e7fef651": ["Could not load thread: ", ["cause"]],
   "2eb4c8fb1748b5c1": ["Could not save thread: ", ["cause"]],
   "ea0e4080a997ec01": ["Could not remove thread: ", ["cause"]],
+  "d3022eaeb515c439": ["Could not list threads: ", ["cause"]],
   "0e79a773a0e2487c": ["Could not load server config: ", ["cause"]],
   "ab4a9d37b2b61e9c": ["Could not save server config: ", ["cause"]],
   "1ebdd631272d5865": ["Could not load vcs refs: ", ["cause"]],

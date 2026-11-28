@@ -292,6 +292,55 @@ describe("IndexedDB connection recovery", () => {
   );
 });
 
+describe("IndexedDB connection closed without a close event", () => {
+  it.effect("reopens a silently closed connection while listing saved thread details", () =>
+    Effect.gen(function* () {
+      vi.stubGlobal("window", {});
+      vi.stubGlobal("IDBKeyRange", { bound: () => ({}) });
+      const closing = Object.assign(new EventTarget(), {
+        close: vi.fn(),
+        transaction: () => {
+          // Chromium force-closed this connection; this tab never saw "close".
+          throw new DOMException("The database connection is closing.", "InvalidStateError");
+        },
+      }) as unknown as IDBDatabase;
+      const fresh = Object.assign(new EventTarget(), {
+        close: vi.fn(),
+        transaction: () => ({
+          objectStore: () => ({
+            getAllKeys: () => {
+              const request = Object.assign(new EventTarget(), {
+                result: ["env:thread"],
+                error: null,
+              });
+              queueMicrotask(() => request.dispatchEvent(new Event("success")));
+              return request;
+            },
+          }),
+        }),
+      }) as unknown as IDBDatabase;
+      const databases = [closing, fresh];
+      let openCount = 0;
+      const open = vi.fn(() => {
+        const request = Object.assign(new EventTarget(), {
+          result: databases[openCount++],
+          error: null,
+        });
+        queueMicrotask(() => request.dispatchEvent(new Event("success")));
+        return request;
+      });
+      vi.stubGlobal("indexedDB", { open });
+
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        const loaded = yield* cache.listThreadIds(EnvironmentId.make("env"));
+        expect(loaded).toEqual([ThreadId.make("thread")]);
+        expect(open).toHaveBeenCalledTimes(2);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+});
+
 describe("browser GitHub routing permissions", () => {
   it.effect("revokes across runtimes before storage events and resists stale catalog writes", () =>
     Effect.gen(function* () {
@@ -385,11 +434,12 @@ describe("upgradeConnectionDatabase", () => {
   it("does not clear the empty thread store when creating a new database", () => {
     const stores = new Set<string>();
     const clear = vi.fn();
+    const createIndex = vi.fn();
     const database = {
       objectStoreNames: { contains: (name: string) => stores.has(name) },
       createObjectStore: vi.fn((name: string) => {
         stores.add(name);
-        return { createIndex: vi.fn() };
+        return { createIndex };
       }),
     } as unknown as IDBDatabase;
     const transaction = {
@@ -401,29 +451,46 @@ describe("upgradeConnectionDatabase", () => {
     expect(stores).toEqual(
       new Set(["catalog", "shell", "thread", "server-config", "vcs-refs", "query"]),
     );
+    expect(createIndex).toHaveBeenCalledWith("environment-updated", [
+      "environmentId",
+      "updatedAt",
+      "bytes",
+    ]);
     expect(transaction.objectStore).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
   });
 
-  it("clears existing thread snapshots when upgrading to archive-time cache eviction", () => {
-    const stores = new Set(["catalog", "shell", "thread", "server-config", "vcs-refs"]);
-    const clear = vi.fn();
-    const database = {
-      objectStoreNames: { contains: (name: string) => stores.has(name) },
-      createObjectStore: vi.fn((name: string) => {
-        stores.add(name);
-        return { createIndex: vi.fn() };
-      }),
-    } as unknown as IDBDatabase;
-    const transaction = {
-      objectStore: vi.fn(() => ({ clear })),
-    } as unknown as IDBTransaction;
+  it.each([
+    { oldVersion: 4, hasQueryStore: false },
+    { oldVersion: 5, hasQueryStore: false },
+    { oldVersion: 5, hasQueryStore: true },
+  ])(
+    "upgrades version $oldVersion with query store $hasQueryStore",
+    ({ oldVersion, hasQueryStore }) => {
+      const stores = new Set(["catalog", "shell", "thread", "server-config", "vcs-refs"]);
+      if (hasQueryStore) stores.add("query");
+      const clear = vi.fn();
+      const createIndex = vi.fn();
+      const database = {
+        objectStoreNames: { contains: (name: string) => stores.has(name) },
+        createObjectStore: vi.fn((name: string) => {
+          stores.add(name);
+          return { createIndex };
+        }),
+      } as unknown as IDBDatabase;
+      const transaction = {
+        objectStore: vi.fn(() => ({ clear })),
+      } as unknown as IDBTransaction;
 
-    ConnectionStorage.upgradeConnectionDatabase(database, transaction, 4);
+      ConnectionStorage.upgradeConnectionDatabase(database, transaction, oldVersion);
 
-    expect(transaction.objectStore).toHaveBeenCalledWith("thread");
-    expect(clear).toHaveBeenCalledOnce();
-  });
+      expect(stores.has("query")).toBe(true);
+      expect(createIndex).toHaveBeenCalledTimes(hasQueryStore ? 0 : 1);
+      expect(database.createObjectStore).toHaveBeenCalledTimes(hasQueryStore ? 0 : 1);
+      expect(transaction.objectStore).toHaveBeenCalledExactlyOnceWith("thread");
+      expect(clear).toHaveBeenCalledOnce();
+    },
+  );
 
   it("does not clear thread snapshots after the migration has already run", () => {
     const stores = new Set(["catalog", "shell", "thread", "server-config", "vcs-refs"]);
@@ -441,6 +508,7 @@ describe("upgradeConnectionDatabase", () => {
 
     ConnectionStorage.upgradeConnectionDatabase(database, transaction, 7);
 
+    expect(stores.has("query")).toBe(true);
     expect(transaction.objectStore).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
   });

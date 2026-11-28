@@ -844,11 +844,19 @@ describe("checkpoint ref cleanup", () => {
     runCleanupTest(
       Effect.gen(function* () {
         const { service, sql, addThread } = yield* checkpointCleanupFixture();
-        const ids = ["deleted", "deleted-ancestor", "fork", "active"] as const;
+        const ids = ["deleted", "deleted-ancestor", "fork", "active", "cold", "moving"] as const;
         yield* addThread("deleted", { deleted: true });
         yield* addThread("deleted-ancestor", { deleted: true });
         yield* addThread("fork", { source: "deleted-ancestor" });
         yield* addThread("active");
+        // A failed purge has restored the rows but can still replay part of the bundle.
+        for (const status of ["cold", "moving"]) {
+          yield* addThread(status, { deleted: true });
+          yield* sql`
+            INSERT INTO thread_archive_manifests (thread_id, status, updated_at)
+            VALUES (${status}, ${status}, ${DateTime.formatIso(at(0))})
+          `;
+        }
         for (const id of ids) {
           yield* sql`INSERT INTO orchestration_v2_projection_checkpoints ${sql.insert({
             checkpoint_id: `checkpoint:${id}`,
@@ -868,6 +876,11 @@ describe("checkpoint ref cleanup", () => {
             FROM ${sql(`orchestration_v2_projection_${table}`)}
             ORDER BY thread_id
           `.pipe(Effect.map((rows) => rows.map((row) => row.threadId)));
+        const pending = ["active", "cold", "deleted-ancestor", "fork", "moving"];
+        expect(yield* remaining("checkpoints")).toEqual(pending);
+        expect(yield* remaining("checkpoint_scopes")).toEqual(pending);
+        yield* sql`UPDATE thread_archive_manifests SET status = 'purged'`;
+        yield* service.runNow;
         const kept = ["active", "deleted-ancestor", "fork"];
         expect(yield* remaining("checkpoints")).toEqual(kept);
         expect(yield* remaining("checkpoint_scopes")).toEqual(kept);

@@ -4,6 +4,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
   type ExecutionEnvironmentDescriptor,
+  type OrchestrationV2ActiveThreadIds,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadShell,
@@ -15,6 +16,7 @@ import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -39,6 +41,7 @@ import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import {
   type EnvironmentRpcInput,
+  request,
   subscribeDynamicWithInput,
   subscriptionRetryDelay,
 } from "../rpc/client.ts";
@@ -52,6 +55,18 @@ import {
   reuseUnchangedThreadShells,
   sameThreadPullRequests,
 } from "./shellReducer.ts";
+import {
+  evictCachedThread,
+  cachedThreadGeneration,
+  cachedThreadActiveSequence,
+  isCachedThreadEvicted,
+  isCachedThreadLive,
+  observeActiveCachedThreads,
+  restoreCachedThread,
+  reviveCachedThread,
+  reviveSequencedEviction,
+  retainCachedThreadUnsafe,
+} from "./threadCache.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 
 export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
@@ -76,6 +91,8 @@ export interface EnvironmentShellState {
   };
   /** Sequences of the thread removals applied since the latest authoritative snapshot. */
   readonly removedAt: ReadonlyMap<ThreadId, number>;
+  /** Omitted active threads cannot be classified as archived by their absence. */
+  readonly omitsThreads?: boolean;
 }
 
 /** The event sequence an environment's shell has applied through; undefined before its snapshot. */
@@ -161,6 +178,10 @@ const CACHE_RESUME_MAX_AGE_MILLIS = 12 * 60 * 60 * 1000;
  */
 const SHELL_SYNC_COMPLETION_TIMEOUT = "30 seconds";
 
+const MEMBERSHIP_PAGE_SIZE = 200;
+// The watchdog takes the snapshot lock, so membership requests under that lock share one budget.
+const MEMBERSHIP_BUDGET_NANOS = Duration.toNanosUnsafe("5 seconds");
+
 type ShellOriginIdentity = Omit<Persistence.ShellCacheOrigin, "snapshotAt">;
 
 type OpeningVerification =
@@ -194,13 +215,18 @@ interface ShellSubscription {
 
 function shellIdentity(
   environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "databaseMigration">,
-  flags: { readonly shellThreadFamilies?: boolean; readonly shellOlderSettled?: boolean },
+  flags: {
+    readonly shellThreadFamilies?: boolean;
+    readonly shellOlderSettled?: boolean;
+    readonly shellThreadMembership?: boolean;
+  },
 ): ShellOriginIdentity {
   const omitIdleSubagents = flags.shellThreadFamilies === true;
   return {
     serverVersion: environment.serverVersion,
     // Migrations rewrite projections without events, so a migrated server reloads.
     databaseMigration: environment.databaseMigration ?? null,
+    shellThreadMembership: flags.shellThreadMembership === true,
     omitIdleSubagents,
     omitOlderSettled: flags.shellOlderSettled === true && omitIdleSubagents,
   };
@@ -224,7 +250,8 @@ function sameShellIdentity(left: ShellOriginIdentity, right: ShellOriginIdentity
     left.serverVersion === right.serverVersion &&
     left.databaseMigration === right.databaseMigration &&
     left.omitIdleSubagents === right.omitIdleSubagents &&
-    left.omitOlderSettled === right.omitOlderSettled
+    left.omitOlderSettled === right.omitOlderSettled &&
+    (left.shellThreadMembership === true) === (right.shellThreadMembership === true)
   );
 }
 
@@ -256,6 +283,85 @@ interface LiveShell {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   // Read together with the rows, so a save never pairs them with another snapshot's origin.
   readonly origin: Persistence.ShellCacheOrigin | undefined;
+}
+
+// Shell deltas update threads in place, so a positional comparison detects an
+// unchanged membership without allocating on every batch.
+function sameThreadIds(
+  left: OrchestrationV2ShellSnapshot["threads"],
+  right: OrchestrationV2ShellSnapshot["threads"],
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index]!.id !== right[index]!.id) return false;
+  }
+  return true;
+}
+
+// Records the active threads an applied item removed. A thread that is active
+// again by the end of the batch was archived and restored within it, which the
+// net membership comparison cannot see. Ordinary updates skip this work.
+function collectRemovedThreadIds(
+  item: OrchestrationV2ShellStreamItem,
+  previous: OrchestrationV2ShellSnapshot,
+  next: OrchestrationV2ShellSnapshot,
+  removed: Set<ThreadId>,
+): void {
+  if (previous.threads === next.threads) return;
+  switch (item.kind) {
+    case "thread.removed":
+      if (next.threads.length < previous.threads.length) removed.add(item.threadId);
+      return;
+    case "thread.updated":
+      if (item.location === "archive" && next.threads.length < previous.threads.length) {
+        removed.add(item.thread.id);
+      }
+      return;
+    case "snapshot": {
+      const nextThreadIds = new Set(next.threads.map((thread) => thread.id));
+      for (const thread of previous.threads) {
+        if (!nextThreadIds.has(thread.id)) removed.add(thread.id);
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+// Coalesced archive/unarchive updates can keep membership unchanged. Record the
+// authoritative active sequence so a late archive acknowledgement cannot evict it.
+// Ignore enrichment and stale deltas; a lower snapshot resets the sequence space.
+function activeObservation(
+  item: OrchestrationV2ShellStreamItem,
+  previous: OrchestrationV2ShellSnapshot | undefined,
+):
+  | {
+      readonly threadIds: ReadonlyArray<ThreadId>;
+      readonly sequence: number;
+      readonly reset: boolean;
+    }
+  | undefined {
+  if (item.kind === "snapshot") {
+    return item.resolvedRepositoryIdentityRoots === undefined
+      ? {
+          threadIds: item.snapshot.threads.map((thread) => thread.id),
+          sequence: item.snapshot.snapshotSequence,
+          reset:
+            previous !== undefined && item.snapshot.snapshotSequence < previous.snapshotSequence,
+        }
+      : undefined;
+  }
+  if (
+    item.kind === "thread.updated" &&
+    item.location === "active" &&
+    previous !== undefined &&
+    item.sequence > previous.snapshotSequence
+  ) {
+    return { threadIds: [item.thread.id], sequence: item.sequence, reset: false };
+  }
+  return undefined;
 }
 
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* () {
@@ -308,7 +414,19 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const reloadRequests = yield* Queue.unbounded<void>();
   let defectRetries = 0;
   const latestLive = yield* Ref.make<Option.Option<LiveShell>>(Option.none());
+  const pendingThreadEvictions = yield* Ref.make<ReadonlySet<ThreadId>>(new Set());
+  const omittedThreadIds = new Set<ThreadId>();
   const persistence = yield* Queue.sliding<OrchestrationV2ShellSnapshot>(1);
+  const listPersistedThreadIds = cache
+    .listThreadIds(environmentId)
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not list cached thread details.").pipe(
+          Effect.annotateLogs({ environmentId, ...safeErrorLogAttributes(error) }),
+          Effect.as<ReadonlyArray<ThreadId>>([]),
+        ),
+      ),
+    );
 
   const persistenceLock = yield* Semaphore.make(1);
   let lastPersisted: LiveShell | undefined =
@@ -529,23 +647,224 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     }),
   );
 
+  type MembershipEvictions = Map<ThreadId, { generation: number; sequence: number }>;
+  const readMembership = Effect.fnUntraced(function* (threadIds: ThreadId[], budget: bigint) {
+    // An unretained generation can be collected while the membership RPC is in flight.
+    for (const id of threadIds) {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => retainCachedThreadUnsafe(cache, environmentId, id)),
+        (release) => Effect.sync(release),
+      );
+    }
+    const generations = new Map(
+      threadIds.map((id) => [id, cachedThreadGeneration(cache, environmentId, id)]),
+    );
+    return yield* request(ORCHESTRATION_V2_WS_METHODS.getActiveThreadIds, {
+      threadIds,
+    }).pipe(
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.map((membership) => ({ membership, generations })),
+      Effect.timeoutOption(Duration.nanos(budget)),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not validate active thread membership.").pipe(
+          Effect.annotateLogs({ environmentId, ...safeErrorLogAttributes(error) }),
+          Effect.as(undefined),
+        ),
+      ),
+    );
+  });
+
+  const applyMembership = Effect.fnUntraced(function* (
+    session: RpcSession,
+    nextSnapshot: OrchestrationV2ShellSnapshot,
+    {
+      membership,
+      generations,
+    }: { membership: OrchestrationV2ActiveThreadIds; generations: Map<ThreadId, number> },
+    membershipEvictions: MembershipEvictions,
+    rotate: boolean,
+  ) {
+    const sessionChanged =
+      Option.getOrNull(yield* SubscriptionRef.get(supervisor.session)) !== session;
+    if (membership.snapshotSequence < nextSnapshot.snapshotSequence || sessionChanged) {
+      yield* Effect.logDebug("Discarded active thread membership response.").pipe(
+        Effect.annotateLogs({
+          environmentId,
+          sessionChanged,
+          membershipSequence: membership.snapshotSequence,
+          shellSequence: nextSnapshot.snapshotSequence,
+        }),
+      );
+      return false;
+    }
+    const { snapshotSequence, threadIds: activeIds } = membership;
+    const active = new Set(activeIds);
+    observeActiveCachedThreads(cache, environmentId, activeIds, snapshotSequence, false);
+    for (const [id, generation] of generations) {
+      const unchanged = cachedThreadGeneration(cache, environmentId, id) === generation;
+      if (active.has(id)) {
+        // Let unchecked omissions lead the next pass if a later page times out.
+        if (rotate) {
+          omittedThreadIds.delete(id);
+          omittedThreadIds.add(id);
+        }
+        if (unchanged)
+          yield* reviveCachedThread(
+            cache,
+            environmentId,
+            id,
+            () => cachedThreadGeneration(cache, environmentId, id) === generation,
+          );
+      } else if (unchanged || isCachedThreadEvicted(cache, environmentId, id)) {
+        membershipEvictions.set(id, {
+          generation,
+          sequence: snapshotSequence,
+        });
+      }
+    }
+    return true;
+  });
+
+  const evictThreads = Effect.fnUntraced(function* (
+    evictionCandidates: Set<ThreadId>,
+    pendingEvictions: ReadonlySet<ThreadId>,
+    nextThreadIds: ReadonlySet<ThreadId>,
+    membershipEvictions: MembershipEvictions,
+  ) {
+    const freshEvictions = new Set(evictionCandidates);
+    for (const threadId of pendingEvictions) evictionCandidates.add(threadId);
+    for (const threadId of nextThreadIds) {
+      evictionCandidates.delete(threadId);
+    }
+    // Advance cache tombstones before publishing the new shell so detail
+    // observers cannot enqueue an obsolete write in the transition window.
+    // Keep failed disk removals pending while the shell still omits the thread;
+    // a later snapshot or event can then retry instead of stranding stale data.
+    const evictionResults = yield* Effect.forEach(evictionCandidates, (threadId) => {
+      const validated = membershipEvictions.get(threadId);
+      return evictCachedThread(
+        cache,
+        environmentId,
+        threadId,
+        () =>
+          validated === undefined
+            ? freshEvictions.has(threadId) || isCachedThreadEvicted(cache, environmentId, threadId)
+            : cachedThreadGeneration(cache, environmentId, threadId) === validated.generation &&
+              !isCachedThreadLive(cache, environmentId, threadId),
+        validated?.sequence,
+      ).pipe(Effect.map((removed) => [threadId, removed] as const));
+    });
+    yield* Ref.set(
+      pendingThreadEvictions,
+      new Set(
+        evictionResults
+          .filter(
+            ([threadId, removed]) =>
+              !removed && isCachedThreadEvicted(cache, environmentId, threadId),
+          )
+          .map(([threadId]) => threadId),
+      ),
+    );
+  });
+
+  const publishShell = (next: EnvironmentShellState, membershipEvictions: MembershipEvictions) => {
+    // Open details own disk eviction, but known UI rows still need archive cleanup.
+    if (membershipEvictions.size > 0) {
+      const removedAt = new Map(next.removedAt);
+      for (const [threadId, validated] of membershipEvictions) {
+        if (
+          cachedThreadActiveSequence(cache, environmentId, threadId) <= validated.sequence &&
+          (isCachedThreadEvicted(cache, environmentId, threadId) ||
+            (isCachedThreadLive(cache, environmentId, threadId) &&
+              cachedThreadGeneration(cache, environmentId, threadId) === validated.generation))
+        ) {
+          omittedThreadIds.delete(threadId);
+          removedAt.set(threadId, validated.sequence);
+        }
+      }
+      next = { ...next, removedAt };
+    }
+    return SubscriptionRef.set(state, next);
+  };
+
+  let deferredMembership: { session: RpcSession; threadIds: ThreadId[] } | undefined;
+  // A resumed shell may never receive another snapshot. Finish only this snapshot's
+  // unchecked tail, without holding the write lock across any more network waits.
+  const finishMembership = Effect.fn("EnvironmentShellState.finishMembership")(function* (
+    session: RpcSession,
+    generation: number,
+    threadIds: ThreadId[],
+  ) {
+    for (let offset = 0; offset < threadIds.length; offset += MEMBERSHIP_PAGE_SIZE) {
+      if (Option.getOrNull(yield* SubscriptionRef.get(supervisor.session)) !== session) return;
+      const ids = threadIds.slice(offset, offset + MEMBERSHIP_PAGE_SIZE);
+      if (!(yield* finishMembershipPage(session, generation, ids))) return;
+    }
+  });
+
+  const finishMembershipPage = Effect.fnUntraced(function* (
+    session: RpcSession,
+    generation: number,
+    ids: ThreadId[],
+  ) {
+    const page = yield* readMembership(ids, MEMBERSHIP_BUDGET_NANOS);
+    if (page === undefined || Option.isNone(page)) return false;
+    return yield* snapshotWriteLock.withPermit(
+      Effect.gen(function* () {
+        const current = yield* SubscriptionRef.get(state);
+        if (
+          current.status !== "live" ||
+          current.generation !== generation ||
+          current.commandHistory?.synchronizedSession !== session ||
+          Option.isNone(current.snapshot)
+        ) {
+          return false;
+        }
+        const snapshot = current.snapshot.value;
+        const listed = new Set(snapshot.threads.map((thread) => thread.id));
+        for (const id of listed) page.value.generations.delete(id);
+        const evictions: MembershipEvictions = new Map();
+        if (!(yield* applyMembership(session, snapshot, page.value, evictions, false)))
+          return false;
+        if (evictions.size > 0) {
+          const pending = yield* Ref.get(pendingThreadEvictions);
+          yield* evictThreads(new Set(evictions.keys()), pending, listed, evictions);
+          yield* publishShell(current, evictions);
+        }
+        return true;
+      }),
+    );
+  }, Effect.scoped);
+
+  let pendingHttpReconciliation = false;
+
+  // HTTP and socket application share the snapshot lock and cache lifecycle boundary.
   const applyLocked = Effect.fnUntraced(function* (
     items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
-    /** What an authoritative snapshot among the items descends from. */
     identity: ShellOriginIdentity | null,
-    /** Set for an HTTP snapshot: the rows that still wait for their pull request links. */
     pendingLinkIds?: ReadonlySet<ThreadId>,
     session?: RpcSession,
     allowThroughSequence = false,
   ) {
+    const omitsThreads =
+      identity?.omitIdleSubagents === true || identity?.omitOlderSettled === true;
     const initial = yield* SubscriptionRef.get(state);
-    // No socket has confirmed an HTTP snapshot, so it never makes the shell live.
     const fromHttp = pendingLinkIds !== undefined;
+    const supportsMembership = identity?.shellThreadMembership === true && session !== undefined;
+    if (fromHttp) {
+      pendingHttpReconciliation =
+        omitsThreads && identity?.shellThreadMembership === true && !supportsMembership;
+    }
     const disconnected = initial.status === "empty" || initial.status === "cached";
     let waiting = yield* Ref.get(awaitingCompletion);
-    let next = initial;
-    let receivedAuthoritativeSnapshot = false;
+    let next =
+      (initial.omitsThreads === true) === omitsThreads ? initial : { ...initial, omitsThreads };
+    let receivedSnapshot = false;
     let snapshotRequired = false;
+    let receivedAuthoritativeSnapshot = false;
+    let completedCachedResume = false;
+    const removedThreadIds = new Set<ThreadId>();
+    const sequencedEvictions = new Set<ThreadId>();
     let deltas: Array<ShellStreamEvent> = [];
     const receivedAtMs = yield* Clock.currentTimeMillis;
     const flushDeltas = () => {
@@ -563,28 +882,35 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           if (delta.sequence <= sequence || delta.sequence > appliedSequence) continue;
           switch (delta.kind) {
             case "thread.removed":
+              removedThreadIds.add(delta.threadId);
               removedAt ??= new Map(next.removedAt);
               removedAt.set(delta.threadId, delta.sequence);
               break;
             case "thread.updated":
+            case "thread.patched": {
+              const threadId = delta.kind === "thread.updated" ? delta.thread.id : delta.threadId;
+              const updatedAt =
+                delta.kind === "thread.updated" ? delta.thread.updatedAt : delta.patch.updatedAt;
               // Replayed catch-up deltas may predate a backward host clock correction.
-              if (!waiting) {
-                observeServerTime(
+              if (!waiting && updatedAt !== undefined) {
+                observeServerTime(environmentId, DateTime.toEpochMillis(updatedAt), receivedAtMs);
+              }
+              if (delta.location === "active") {
+                const revivals = observeActiveCachedThreads(
+                  cache,
                   environmentId,
-                  DateTime.toEpochMillis(delta.thread.updatedAt),
-                  receivedAtMs,
+                  [threadId],
+                  delta.sequence,
+                  false,
                 );
+                for (const id of revivals) sequencedEvictions.add(id);
+              } else {
+                removedThreadIds.add(threadId);
+                removedAt ??= new Map(next.removedAt);
+                removedAt.set(threadId, delta.sequence);
               }
               break;
-            case "thread.patched":
-              if (!waiting && delta.patch.updatedAt !== undefined) {
-                observeServerTime(
-                  environmentId,
-                  DateTime.toEpochMillis(delta.patch.updatedAt),
-                  receivedAtMs,
-                );
-              }
-              break;
+            }
             case "cursor":
             case "project.updated":
             case "project.removed":
@@ -620,6 +946,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         break;
       }
       if (item.kind === "synchronized") {
+        completedCachedResume ||=
+          (pendingHttpReconciliation || (waiting && next.generation === 0)) &&
+          Option.isSome(next.snapshot);
+        pendingHttpReconciliation = false;
         if (Option.isSome(next.snapshot)) {
           const wasWaiting = waiting;
           waiting = false;
@@ -637,7 +967,6 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
             snapshot: snapshot === currentSnapshot ? next.snapshot : Option.some(snapshot),
             status: "live",
             error: Option.none(),
-            // A cache resume that caught up is as current as a snapshot for generation readers.
             generation: next.generation === 0 ? ++lastShellGeneration : next.generation,
             ...(session !== undefined && session !== next.commandHistory?.synchronizedSession
               ? { commandHistory: { ...next.commandHistory, synchronizedSession: session } }
@@ -673,6 +1002,21 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           ? undefined
           : { resolvedRepositoryIdentityRoots: item.resolvedRepositoryIdentityRoots },
       );
+      if (Option.isSome(next.snapshot) && next.omitsThreads !== true) {
+        collectRemovedThreadIds(item, next.snapshot.value, nextSnapshot, removedThreadIds);
+      }
+      const observed = activeObservation(item, Option.getOrUndefined(next.snapshot));
+      if (observed !== undefined) {
+        const revivals = observeActiveCachedThreads(
+          cache,
+          environmentId,
+          observed.threadIds,
+          observed.sequence,
+          observed.reset,
+        );
+        for (const threadId of revivals) sequencedEvictions.add(threadId);
+      }
+      receivedSnapshot = true;
       if (authoritative) receivedAuthoritativeSnapshot = true;
       const generation = authoritative ? ++lastShellGeneration : next.generation;
       // An early HTTP load may publish before a socket claims it. In that case the
@@ -724,25 +1068,131 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         identity === null ? undefined : { ...identity, snapshotAt: yield* Clock.currentTimeMillis };
       yield* Ref.set(origin, nextOrigin);
     }
-    if (next === initial) return receivedAuthoritativeSnapshot;
-    if (pendingLinkIds !== undefined && Option.isSome(next.snapshot)) {
+    if (next === initial || Option.isNone(next.snapshot)) return receivedAuthoritativeSnapshot;
+    if (pendingLinkIds !== undefined) {
       pendingLinkRows =
         pendingLinkIds.size === 0
           ? new Set()
           : new Set(next.snapshot.value.threads.filter((thread) => pendingLinkIds.has(thread.id)));
     }
-    if (Option.isSome(next.snapshot)) {
-      yield* Ref.set(
-        latestLive,
-        Option.some({ snapshot: next.snapshot.value, origin: nextOrigin }),
+    yield* Ref.set(latestLive, Option.some({ snapshot: next.snapshot.value, origin: nextOrigin }));
+    const nextSnapshot = next.snapshot.value;
+    const previousThreads = Option.match(initial.snapshot, {
+      onNone: () => undefined,
+      onSome: (snapshot) => snapshot.threads,
+    });
+    const membershipChanged =
+      previousThreads !== undefined &&
+      (previousThreads.length !== nextSnapshot.threads.length ||
+        ((receivedSnapshot || removedThreadIds.size > 0) &&
+          !sameThreadIds(previousThreads, nextSnapshot.threads)));
+    const pendingEvictions = yield* Ref.get(pendingThreadEvictions);
+    // A saved shell can finish replay without a new snapshot, so reconcile its saved details then.
+    const reconcileThreads = receivedAuthoritativeSnapshot || completedCachedResume;
+    // Partial shells validate only known omissions, without fetching their shells
+    // or bodies. Open details own disk eviction and may postdate this snapshot.
+    const persistedThreadIds =
+      reconcileThreads && (next.omitsThreads !== true || supportsMembership)
+        ? yield* listPersistedThreadIds
+        : [];
+    const membershipEvictions: MembershipEvictions = new Map();
+    if (reconcileThreads || snapshotRequired) deferredMembership = undefined;
+    if (reconcileThreads && next.omitsThreads === true) {
+      const listedIds = new Set(nextSnapshot.threads.map((thread) => thread.id));
+      for (const thread of previousThreads ?? []) omittedThreadIds.add(thread.id);
+      for (const id of persistedThreadIds) {
+        if (!isCachedThreadLive(cache, environmentId, id)) omittedThreadIds.add(id);
+      }
+      for (const id of listedIds) omittedThreadIds.delete(id);
+      const candidates = supportsMembership ? [...omittedThreadIds] : [];
+      const deadline = (yield* Clock.monotonicTimeNanos) + MEMBERSHIP_BUDGET_NANOS;
+      let progressed = false;
+      for (let offset = 0; offset < candidates.length; offset += MEMBERSHIP_PAGE_SIZE) {
+        if (session === undefined) break;
+        const remaining = deadline - (yield* Clock.monotonicTimeNanos);
+        const threadIds = candidates.slice(offset, offset + MEMBERSHIP_PAGE_SIZE);
+        const page = remaining > 0n ? yield* readMembership(threadIds, remaining) : Option.none();
+        if (page === undefined) continue;
+        if (Option.isNone(page)) {
+          if (progressed) deferredMembership = { session, threadIds: candidates.slice(offset) };
+          break;
+        }
+        const applied = yield* applyMembership(
+          session,
+          nextSnapshot,
+          page.value,
+          membershipEvictions,
+          candidates.length > threadIds.length,
+        );
+        progressed ||= applied;
+      }
+    }
+
+    if (
+      membershipChanged ||
+      removedThreadIds.size > 0 ||
+      pendingEvictions.size > 0 ||
+      membershipEvictions.size > 0 ||
+      persistedThreadIds.length > 0
+    ) {
+      const nextThreadIds = new Set(nextSnapshot.threads.map((thread) => thread.id));
+      const evictionCandidates = new Set<ThreadId>();
+      for (const threadId of removedThreadIds) evictionCandidates.add(threadId);
+      for (const threadId of membershipEvictions.keys()) evictionCandidates.add(threadId);
+      if (membershipChanged && next.omitsThreads !== true) {
+        for (const thread of previousThreads) evictionCandidates.add(thread.id);
+      }
+      for (const threadId of next.omitsThreads === true ? [] : persistedThreadIds) {
+        if (!isCachedThreadLive(cache, environmentId, threadId)) evictionCandidates.add(threadId);
+      }
+      yield* evictThreads(evictionCandidates, pendingEvictions, nextThreadIds, membershipEvictions);
+      if (membershipChanged) {
+        const previousThreadIds = new Set(previousThreads.map((thread) => thread.id));
+        yield* Effect.forEach(
+          nextThreadIds,
+          (threadId) =>
+            previousThreadIds.has(threadId)
+              ? Effect.void
+              : reviveCachedThread(cache, environmentId, threadId),
+          { discard: true },
+        );
+      }
+      yield* Effect.forEach(
+        removedThreadIds,
+        (threadId) =>
+          nextThreadIds.has(threadId)
+            ? restoreCachedThread(cache, environmentId, threadId)
+            : Effect.void,
+        { discard: true },
       );
     }
-    yield* SubscriptionRef.set(state, next);
+    if (sequencedEvictions.size > 0) {
+      const activeThreadIds = new Set(nextSnapshot.threads.map((thread) => thread.id));
+      yield* Effect.forEach(
+        sequencedEvictions,
+        (threadId) =>
+          activeThreadIds.has(threadId)
+            ? reviveSequencedEviction(cache, environmentId, threadId)
+            : Effect.void,
+        { discard: true },
+      );
+    }
+
+    yield* publishShell(next, membershipEvictions);
+    if (deferredMembership !== undefined && next.status === "live") {
+      const pending = deferredMembership;
+      deferredMembership = undefined;
+      if (pending.session === session) {
+        yield* finishMembership(pending.session, next.generation, pending.threadIds).pipe(
+          Effect.forkIn(stateScope),
+        );
+      }
+    }
     if (next.snapshot !== initial.snapshot && Option.isSome(next.snapshot)) {
       yield* Queue.offer(persistence, next.snapshot.value);
     }
     return receivedAuthoritativeSnapshot;
-  });
+  }, Effect.scoped);
 
   const applyItems = Effect.fn("EnvironmentShellState.applyItems")(function* (
     entries: ReadonlyArray<readonly [ShellSubscribeInput, OrchestrationV2ShellStreamItem]>,

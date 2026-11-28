@@ -8782,6 +8782,7 @@
   "dca14d90e7fef651": ["Não foi possível carregar a thread: ", ["cause"]],
   "2eb4c8fb1748b5c1": ["Não foi possível salvar a thread: ", ["cause"]],
   "ea0e4080a997ec01": ["Não foi possível remover a thread: ", ["cause"]],
+  "d3022eaeb515c439": ["Não foi possível listar as threads: ", ["cause"]],
   "0e79a773a0e2487c": ["Não foi possível carregar a configuração do servidor: ", ["cause"]],
   "ab4a9d37b2b61e9c": ["Não foi possível salvar a configuração do servidor: ", ["cause"]],
   "1ebdd631272d5865": ["Não foi possível carregar as refs do VCS: ", ["cause"]],
