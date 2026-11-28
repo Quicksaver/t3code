@@ -17,6 +17,7 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 In the desktop app, change **Settings → About → Update track** to switch connected machines together.
 
 - Moving a background service to an older Stable release requires running `t3 update --channel stable --allow-downgrade` on that host.
+- Before switching to a version without compressed archive storage, unarchive any conversations you need. That version cannot read conversations stored in the separate archive.
 - A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.
 
 ## Continue threads after restarts
@@ -56,7 +57,7 @@ Turn on **Automatically update provider CLIs** (**Automatic updates** on mobile)
 - **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the T3 home directory.
 - **Update refused: run the command from the refusal on the server machine**: A background service last started by an older version may roll an update back when its database upgrade takes long. After an earlier timeout, or with a large database, the server refuses the update from the app and keeps running. Update on the host once instead, in a terminal outside T3 Code, since stopping the service closes T3 Code's terminals. It has no time limit but makes no backup, and the server is down until the upgrade ends. On Linux:
   1. Stop the service: `systemctl --user stop t3code`.
-  2. Copy the database file that the message names, with any `-wal` and `-shm` files beside it. For the default T3 home: `mkdir -m 700 ~/t3-backup && cp ~/.t3/userdata/statev2.sqlite* ~/t3-backup/`. Versions before 0.1.0 use `state.sqlite` instead of `statev2.sqlite`.
+  2. Copy the database named in the message and `archivev2.sqlite` if present, including their `-wal` and `-shm` files. Use the [manual backup instructions](#manual-update-on-the-server) below while the service is stopped.
   3. Run the command from the message (`t3 update --yes --base-dir <T3 home>`). It returns right away and the service finishes the upgrade; follow "Upgrading database (N of M)" in `userdata/logs/boot-service.log` in that T3 home. If the upgrade is interrupted, finished steps are kept and only the interrupted one starts over. Later updates can run from the app again, however long the database upgrade takes.
 - **macOS Alpha → Beta**: Open `/Applications/T3 Code (Beta).app` manually and re-pin it to the Dock.
 - **Desktop won't start?** If the recovery window reports an incompatible migration history, use the build that last wrote to the database or install a compatible update. Select **Update** if available or **Copy details** for a bug report.
@@ -82,7 +83,7 @@ First, identify the T3 home directory (`<T3 home>`) and database path for the se
   - **Linux**: Check `T3CODE_HOME` in `systemctl --user cat t3code.service` (`~/.config/systemd/user/t3code.service`).
   - **macOS**: Check `T3CODE_HOME` in `~/Library/LaunchAgents/com.t3tools.t3code.service.plist`.
   - **Windows**: Check the `--base-dir` argument in the `t3code-<domain>-<user>` task's action in Task Scheduler.
-- The database is `<T3 home>/userdata/statev2.sqlite` (versions before `0.1.0` use `state.sqlite`).
+- The main database is `<T3 home>/userdata/statev2.sqlite` (versions before `0.1.0` use `state.sqlite`). Archived conversations can have their only copy in `archivev2.sqlite` beside it. Keep both databases together in the same backup.
 
 Then follow these steps in order:
 
@@ -96,17 +97,24 @@ Then follow these steps in order:
    - **Linux**: Confirm `systemctl --user status t3code.service` shows the service is inactive with no running processes.
    - **macOS**: Confirm `launchctl print gui/$(id -u)/com.t3tools.t3code.service` reports that the service could not be found (plain `bootout` can return before shutdown finishes).
    - **Windows**: Confirm the task shows Ready/Disabled in Task Scheduler and no `t3.exe` process for this home is still running.
-4. **Copy the database with its `-wal` and `-shm` files** (this path makes no automatic backup):
+4. **Copy the main database and any archive with their `-wal` and `-shm` files** (this path makes no automatic backup):
    - **Linux / macOS** (replace `~/.t3` with your `<T3 home>` and `statev2.sqlite` with `state.sqlite` if pre-0.1.0):
      ```sh
-     mkdir -m 700 ~/t3-backup && cp ~/.t3/userdata/statev2.sqlite* ~/t3-backup/
+     mkdir -m 700 ~/t3-backup &&
+       cp ~/.t3/userdata/statev2.sqlite* ~/t3-backup/ &&
+       if [ -f ~/.t3/userdata/archivev2.sqlite ]; then
+         cp ~/.t3/userdata/archivev2.sqlite* ~/t3-backup/
+       fi
      ```
    - **Windows (PowerShell)** (replace `$HOME\.t3` with your `<T3 home>` and `statev2.sqlite` with `state.sqlite` if pre-0.1.0):
      ```powershell
      New-Item -ItemType Directory "$HOME\t3-backup" -ErrorAction Stop | Out-Null
      Copy-Item "$HOME\.t3\userdata\statev2.sqlite*" "$HOME\t3-backup\" -ErrorAction Stop
+     if (Test-Path -LiteralPath "$HOME\.t3\userdata\archivev2.sqlite") {
+       Copy-Item "$HOME\.t3\userdata\archivev2.sqlite*" "$HOME\t3-backup\" -ErrorAction Stop
+     }
      ```
-   Use a new backup directory name if `t3-backup` already exists so you never overwrite an earlier backup or mix `-wal` files from different runs. Verify that the main database file and any `-wal` and `-shm` files beside it were copied.
+   Use a new backup directory name if `t3-backup` already exists so you never overwrite an earlier backup or mix `-wal` files from different runs. Verify that the backup includes the main database, the archive if present and all their accompanying files.
 5. **Run the update in a fresh terminal outside T3 Code** (a fresh PowerShell window on Windows):
    - **Linux / macOS**:
      ```sh

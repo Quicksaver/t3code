@@ -56,7 +56,7 @@ import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "t3code:connection-runtime";
-const DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
 const THREAD_STORE_NAME = "thread";
@@ -74,6 +74,7 @@ const QUERY_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 const QUERY_PRUNE_BATCH_ROWS = 32;
 const QUERY_PRUNE_BATCH_BYTES = 1024 * 1024;
 const CATALOG_KEY = "document";
+const ARCHIVED_THREAD_CACHE_EVICTION_DATABASE_VERSION = 6;
 const StoredServerConfig = Schema.Struct({
   schemaVersion: Schema.Literal(1),
   environmentId: EnvironmentId,
@@ -170,6 +171,7 @@ const PERSISTENCE_FAILURE = {
   "load-thread": ({ cause }: { cause: string }) => msg`Could not load thread: ${{ cause }}`,
   "save-thread": ({ cause }: { cause: string }) => msg`Could not save thread: ${{ cause }}`,
   "remove-thread": ({ cause }: { cause: string }) => msg`Could not remove thread: ${{ cause }}`,
+  "list-threads": ({ cause }: { cause: string }) => msg`Could not list threads: ${{ cause }}`,
   "load-server-config": ({ cause }: { cause: string }) =>
     msg`Could not load server config: ${{ cause }}`,
   "save-server-config": ({ cause }: { cause: string }) =>
@@ -189,6 +191,38 @@ function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: un
   });
 }
 
+export function upgradeConnectionDatabase(
+  database: IDBDatabase,
+  transaction: IDBTransaction | null,
+  oldVersion: number,
+) {
+  if (!database.objectStoreNames.contains(CATALOG_STORE_NAME)) {
+    database.createObjectStore(CATALOG_STORE_NAME);
+  }
+  if (!database.objectStoreNames.contains(SHELL_STORE_NAME)) {
+    database.createObjectStore(SHELL_STORE_NAME);
+  }
+  if (!database.objectStoreNames.contains(THREAD_STORE_NAME)) {
+    database.createObjectStore(THREAD_STORE_NAME);
+  }
+  if (!database.objectStoreNames.contains(SERVER_CONFIG_STORE_NAME)) {
+    database.createObjectStore(SERVER_CONFIG_STORE_NAME);
+  }
+  if (!database.objectStoreNames.contains(VCS_REFS_STORE_NAME)) {
+    database.createObjectStore(VCS_REFS_STORE_NAME);
+  }
+
+  if (!database.objectStoreNames.contains(QUERY_STORE_NAME)) {
+    database
+      .createObjectStore(QUERY_STORE_NAME)
+      .createIndex(QUERY_UPDATED_INDEX_NAME, ["environmentId", "updatedAt", "bytes"]);
+  }
+
+  if (oldVersion > 0 && oldVersion < ARCHIVED_THREAD_CACHE_EVICTION_DATABASE_VERSION) {
+    transaction?.objectStore(THREAD_STORE_NAME).clear();
+  }
+}
+
 const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* () {
   return yield* Effect.callback<IDBDatabase, ConnectionTransientError>((resume) => {
     if (typeof indexedDB === "undefined") {
@@ -199,27 +233,8 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
     }
     try {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-      request.addEventListener("upgradeneeded", () => {
-        if (!request.result.objectStoreNames.contains(CATALOG_STORE_NAME)) {
-          request.result.createObjectStore(CATALOG_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(SHELL_STORE_NAME)) {
-          request.result.createObjectStore(SHELL_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(THREAD_STORE_NAME)) {
-          request.result.createObjectStore(THREAD_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(SERVER_CONFIG_STORE_NAME)) {
-          request.result.createObjectStore(SERVER_CONFIG_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(VCS_REFS_STORE_NAME)) {
-          request.result.createObjectStore(VCS_REFS_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(QUERY_STORE_NAME)) {
-          request.result
-            .createObjectStore(QUERY_STORE_NAME)
-            .createIndex(QUERY_UPDATED_INDEX_NAME, ["environmentId", "updatedAt", "bytes"]);
-        }
+      request.addEventListener("upgradeneeded", (event) => {
+        upgradeConnectionDatabase(request.result, request.transaction, event.oldVersion);
       });
       request.addEventListener("error", () => {
         resume(catalogFailure("open", request.error, msg("Unknown IndexedDB error")));
@@ -392,6 +407,29 @@ function removeDatabaseValueOnConnection(
   }).pipe(Effect.withSpan("web.connectionStorage.removeDatabaseValue"));
 }
 
+function readDatabaseKeysInRangeOnConnection(
+  database: IDBDatabase,
+  storeName: string,
+  range: IDBKeyRange,
+) {
+  return Effect.callback<ReadonlyArray<IDBValidKey>, ConnectionTransientError>((resume) => {
+    try {
+      const request = database
+        .transaction(storeName, "readonly")
+        .objectStore(storeName)
+        .getAllKeys(range);
+      request.addEventListener("error", () => {
+        resume(Effect.fail(catalogError("read", request.error ?? "Unknown IndexedDB read error")));
+      });
+      request.addEventListener("success", () => {
+        resume(Effect.succeed(request.result));
+      });
+    } catch (cause) {
+      resume(Effect.fail(catalogError("read", cause)));
+    }
+  }).pipe(Effect.withSpan("web.connectionStorage.readDatabaseKeysInRange"));
+}
+
 function removeDatabaseValuesInRangeOnConnection(
   database: IDBDatabase,
   storeName: string,
@@ -493,6 +531,12 @@ function saveQueryOnConnection(
       resume(Effect.fail(catalogError("write", cause)));
     }
   }).pipe(Effect.withSpan("web.connectionStorage.saveQuery"));
+}
+
+function readDatabaseKeysInRange(database: DatabaseHandle, storeName: string, range: IDBKeyRange) {
+  return withDatabase(database, (opened) =>
+    readDatabaseKeysInRangeOnConnection(opened, storeName, range),
+  );
 }
 
 function readDatabaseValue(database: DatabaseHandle, storeName: string, key: IDBValidKey) {
@@ -1236,6 +1280,22 @@ export const layer = Layer.effectContext(
             THREAD_STORE_NAME,
             threadCacheKey(environmentId, threadId),
           ).pipe(Effect.mapError((cause) => persistenceError("remove-thread", cause)));
+        },
+      ),
+      listThreadIds: Effect.fn("Persistence.EnvironmentCacheStore.listThreadIds")(
+        function (environmentId) {
+          return readDatabaseKeysInRange(
+            database,
+            THREAD_STORE_NAME,
+            IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:￿`),
+          ).pipe(
+            Effect.map((keys) =>
+              keys.flatMap((key) =>
+                typeof key === "string" ? [ThreadId.make(key.slice(environmentId.length + 1))] : [],
+              ),
+            ),
+            Effect.mapError((cause) => persistenceError("list-threads", cause)),
+          );
         },
       ),
       clear: Effect.fn("Persistence.EnvironmentCacheStore.clear")(function (environmentId) {

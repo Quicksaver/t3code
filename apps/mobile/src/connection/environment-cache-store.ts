@@ -11,7 +11,7 @@ import {
   yieldToHostTimer,
 } from "@t3tools/client-runtime/platform";
 import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { VcsListRefsResult } from "@t3tools/contracts/git";
 import { ServerConfig, ServerProviders } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
@@ -287,6 +287,12 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
         .removeCache(environmentId, "thread", threadId)
         .pipe(Effect.mapError(mapDatabaseError("remove-thread")));
     }),
+    listThreadIds: Effect.fn("MobileEnvironmentCache.listThreadIds")((environmentId) =>
+      database.listCacheKeys(environmentId, "thread").pipe(
+        Effect.map((keys) => keys.map((key) => ThreadId.make(key))),
+        Effect.mapError(mapDatabaseError("list-threads")),
+      ),
+    ),
     loadServerConfig: Effect.fn("MobileEnvironmentCache.loadServerConfig")((environmentId) =>
       loadDecodedCache({
         database,

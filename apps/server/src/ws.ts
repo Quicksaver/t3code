@@ -1290,6 +1290,7 @@ export const AuthAccessWsRpcGroup = pickServerWsRpcGroup(AUTH_ACCESS_WS_RPC_TAGS
 
 const ORCHESTRATION_READ_WS_RPC_TAGS = [
   ORCHESTRATION_V2_WS_METHODS.getThreadFamily,
+  ORCHESTRATION_V2_WS_METHODS.getActiveThreadIds,
   ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
   ORCHESTRATION_V2_WS_METHODS.subscribeShell,
   ORCHESTRATION_V2_WS_METHODS.subscribeThread,
@@ -1542,289 +1543,273 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
     ),
 );
 
-export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subscribeThread")(
-  function* (
-    input: {
-      readonly threadId: ThreadId;
-      readonly afterSequence?: number;
-      readonly eventLogId?: string;
-      readonly requestCompletionMarker?: boolean;
-      readonly acceptBoundedSnapshot?: boolean;
-      readonly acceptDeferredWork?: boolean;
-      readonly acceptDeferredTurns?: boolean;
-      readonly acceptCompactTurnItems?: boolean;
-      readonly acceptDedupedBodies?: boolean;
-      readonly acceptCompactIds?: boolean;
-      readonly acceptTextDeltas?: boolean;
-      readonly acceptCompactItemBodies?: boolean;
-      readonly acceptPrunedOffWindowMessages?: boolean;
-      readonly acceptHistoryGap?: boolean;
-    },
-    preloadAdapter?: ProviderRegistry.ProviderRegistry["Service"]["preloadAdapter"],
-  ) {
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-    const dedupeBodies = input.acceptDedupedBodies === true;
-    const textDeltas = input.acceptTextDeltas === true;
-    const compactItemBodies = input.acceptCompactItemBodies === true;
-    const pruneOffWindowMessages =
-      input.acceptBoundedSnapshot === true && input.acceptPrunedOffWindowMessages === true;
-    // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
-    // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
-    const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
-      const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
-      const compacted = compactItemBodies
-        ? Stream.map(withDeltas, compactThreadStreamItemForWire)
-        : withDeltas;
-      return dedupeBodies
-        ? Stream.suspend(() => Stream.map(compacted, makeLiveBodyDeduper()))
-        : compacted;
-    };
-    const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
+const openThreadSubscription = Effect.fn("ws.orchestrationV2.openThreadSubscription")(function* (
+  input: {
+    readonly threadId: ThreadId;
+    readonly afterSequence?: number;
+    readonly eventLogId?: string;
+    readonly requestCompletionMarker?: boolean;
+    readonly acceptBoundedSnapshot?: boolean;
+    readonly acceptDeferredWork?: boolean;
+    readonly acceptDeferredTurns?: boolean;
+    readonly acceptCompactTurnItems?: boolean;
+    readonly acceptDedupedBodies?: boolean;
+    readonly acceptCompactIds?: boolean;
+    readonly acceptTextDeltas?: boolean;
+    readonly acceptCompactItemBodies?: boolean;
+    readonly acceptPrunedOffWindowMessages?: boolean;
+    readonly acceptHistoryGap?: boolean;
+  },
+  preloadAdapter?: ProviderRegistry.ProviderRegistry["Service"]["preloadAdapter"],
+) {
+  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const dedupeBodies = input.acceptDedupedBodies === true;
+  const textDeltas = input.acceptTextDeltas === true;
+  const compactItemBodies = input.acceptCompactItemBodies === true;
+  const pruneOffWindowMessages =
+    input.acceptBoundedSnapshot === true && input.acceptPrunedOffWindowMessages === true;
+  // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
+  // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
+  const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+    const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
+    const compacted = compactItemBodies
+      ? Stream.map(withDeltas, compactThreadStreamItemForWire)
+      : withDeltas;
+    return dedupeBodies
+      ? Stream.suspend(() => Stream.map(compacted, makeLiveBodyDeduper()))
+      : compacted;
+  };
+  const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
 
-    yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.thread_id": input.threadId,
-    });
-    yield* threadManagement.ensureLegacyTranscript(input.threadId).pipe(
+  yield* Effect.annotateCurrentSpan({
+    "orchestration_v2.thread_id": input.threadId,
+  });
+  const eventStreamFrom = (afterSequence: number) =>
+    threadManagement
+      .streamStoredEventsFrom({
+        threadId: input.threadId,
+        afterSequence,
+      })
+      .pipe(
+        Stream.map(threadStreamEventItem),
+        coalesceThreadLiveStream,
+        Stream.mapError(
+          (cause) =>
+            new OrchestrationV2GetThreadProjectionError({
+              threadId: input.threadId,
+              message: `Failed while streaming orchestration V2 thread ${input.threadId}`,
+              cause,
+            }),
+        ),
+      );
+
+  const loadReplayThrough = (afterSequence: number, throughSequence: number) =>
+    applicationEvents
+      .readAgentEvents({
+        threadId: input.threadId,
+        afterSequence,
+        throughSequence,
+        limit: THREAD_RESUME_MAX_REPLAY_EVENTS + 1,
+        // Downgrades can leave unknown rows; skip them and resume live from highWater so later events survive.
+        skipUnknownEventTypes: true,
+      })
+      .pipe(
+        Stream.map((stored) => ({
+          kind: "event" as const,
+          sequence: stored.sequence,
+          event: projectDomainEventForWire(stored.event),
+        })),
+        Stream.runCollect,
+        Effect.map((items) => Array.from(items)),
+        Effect.mapError(
+          (cause) =>
+            new OrchestrationV2GetThreadProjectionError({
+              threadId: input.threadId,
+              message: `Failed while replaying orchestration V2 thread ${input.threadId}`,
+              cause,
+            }),
+        ),
+      );
+
+  const { eventLogId } = applicationEvents;
+  // The marker shares the initial chunk, so RPC sends it without waiting for an Ack.
+  const initialThenLive = (
+    items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
+    liveAfterSequence: number,
+  ) =>
+    rpcInitialItems(
+      input.requestCompletionMarker === true
+        ? [
+            ...items,
+            {
+              kind: "synchronized" as const,
+              ...(input.eventLogId === eventLogId ? {} : { eventLogId }),
+            },
+          ]
+        : items,
+    ).pipe(Stream.concat(eventStreamFrom(liveAfterSequence)), withLiveDedupe);
+
+  const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* () {
+    const useBoundedSnapshot = shouldUseBoundedThreadSnapshot(input);
+    const snapshot = yield* (
+      useBoundedSnapshot
+        ? threadManagement.getThreadSnapshotWindow(input.threadId, {
+            rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+            deferWork:
+              input.acceptDeferredWork === true
+                ? input.acceptDeferredTurns === true
+                  ? "turn"
+                  : true
+                : false,
+            pruneOffWindowMessages,
+            detachPrompt: input.acceptHistoryGap === true,
+            userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+          })
+        : threadManagement.getThreadSnapshot(input.threadId)
+    ).pipe(
       Effect.mapError(
         (cause) =>
           new OrchestrationV2GetThreadProjectionError({
             threadId: input.threadId,
-            message: `Failed to hydrate migrated thread ${input.threadId}`,
+            message: `Failed to load orchestration V2 thread ${input.threadId}`,
             cause,
           }),
       ),
     );
-
-    const eventStreamFrom = (afterSequence: number) =>
-      threadManagement
-        .streamStoredEventsFrom({
-          threadId: input.threadId,
-          afterSequence,
+    if (preloadAdapter) yield* preloadAdapter(snapshot.projection.thread.modelSelection.instanceId);
+    const { snapshotSequence } = snapshot;
+    const snapshotItem = useBoundedSnapshot
+      ? buildBoundedThreadStreamSnapshot({
+          ...snapshot,
+          compactTurnItems: input.acceptCompactTurnItems === true,
+          dedupeBodies,
+          compactIds: input.acceptCompactIds === true,
+          compactItemBodies,
+          pruneOffWindowMessages,
         })
-        .pipe(
-          Stream.map(threadStreamEventItem),
-          coalesceThreadLiveStream,
-          Stream.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed while streaming orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
-          ),
-        );
-
-    const loadReplayThrough = (afterSequence: number, throughSequence: number) =>
-      applicationEvents
-        .readAgentEvents({
-          threadId: input.threadId,
-          afterSequence,
-          throughSequence,
-          limit: THREAD_RESUME_MAX_REPLAY_EVENTS + 1,
-          // Downgrades can leave unknown rows; skip them and resume live from highWater so later events survive.
-          skipUnknownEventTypes: true,
-        })
-        .pipe(
-          Stream.map((stored) => ({
-            kind: "event" as const,
-            sequence: stored.sequence,
-            event: projectDomainEventForWire(stored.event),
-          })),
-          Stream.runCollect,
-          Effect.map((items) => Array.from(items)),
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed while replaying orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
-          ),
-        );
-
-    const { eventLogId } = applicationEvents;
-    // The marker shares the initial chunk, so RPC sends it without waiting for an Ack.
-    const initialThenLive = (
-      items: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
-      liveAfterSequence: number,
-    ) =>
-      rpcInitialItems(
-        input.requestCompletionMarker === true
-          ? [
-              ...items,
-              {
-                kind: "synchronized" as const,
-                ...(input.eventLogId === eventLogId ? {} : { eventLogId }),
-              },
-            ]
-          : items,
-      ).pipe(Stream.concat(eventStreamFrom(liveAfterSequence)), withLiveDedupe);
-
-    const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* () {
-      const useBoundedSnapshot = shouldUseBoundedThreadSnapshot(input);
-      const snapshot = yield* (
-        useBoundedSnapshot
-          ? threadManagement.getThreadSnapshotWindow(input.threadId, {
-              rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-              deferWork:
-                input.acceptDeferredWork === true
-                  ? input.acceptDeferredTurns === true
-                    ? "turn"
-                    : true
-                  : false,
-              pruneOffWindowMessages,
-              detachPrompt: input.acceptHistoryGap === true,
-              userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
-            })
-          : threadManagement.getThreadSnapshot(input.threadId)
-      ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to load orchestration V2 thread ${input.threadId}`,
-              cause,
-            }),
-        ),
-      );
-      if (preloadAdapter)
-        yield* preloadAdapter(snapshot.projection.thread.modelSelection.instanceId);
-      const { snapshotSequence } = snapshot;
-      const snapshotItem = useBoundedSnapshot
-        ? buildBoundedThreadStreamSnapshot({
-            ...snapshot,
-            compactTurnItems: input.acceptCompactTurnItems === true,
-            dedupeBodies,
-            compactIds: input.acceptCompactIds === true,
+      : (() => {
+          const projection = projectThreadProjectionForWire(snapshot.projection, {
             compactItemBodies,
-            pruneOffWindowMessages,
-          })
-        : (() => {
-            const projection = projectThreadProjectionForWire(snapshot.projection, {
-              compactItemBodies,
-            });
-            return {
-              kind: "snapshot" as const,
-              snapshotSequence,
-              projection: dedupeBodies ? dedupeSnapshotBodies(projection) : projection,
-            };
-          })();
-      return initialThenLive([snapshotItem], snapshotSequence);
-    });
+          });
+          return {
+            kind: "snapshot" as const,
+            snapshotSequence,
+            projection: dedupeBodies ? dedupeSnapshotBodies(projection) : projection,
+          };
+        })();
+    return initialThenLive([snapshotItem], snapshotSequence);
+  });
 
-    // Subscribe before reading persisted events to retain concurrent publishes; clients dedupe overlap by sequence.
-    if (input.afterSequence !== undefined) {
-      if (
-        !applicationEvents.holdsCursor({
-          sequence: input.afterSequence,
-          eventLogId: input.eventLogId,
-        })
-      ) {
-        return yield* snapshotThenLive();
-      }
-      const highWater = yield* applicationEvents.latestAgentSequence(input.threadId).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-              cause,
-            }),
-        ),
-      );
-      const prunedThrough = yield* applicationEvents.prunedThroughSequence.pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestrationV2GetThreadProjectionError({
-              threadId: input.threadId,
-              message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-              cause,
-            }),
-        ),
-      );
-      // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
-      if (
-        input.afterSequence > highWater ||
-        (input.afterSequence < highWater && input.afterSequence < prunedThrough)
-      ) {
-        return yield* snapshotThenLive();
-      }
-      const stats = yield* applicationEvents
-        .getAgentReplayStats({
-          threadId: input.threadId,
-          afterSequence: input.afterSequence,
-          throughSequence: highWater,
-          maxEvents: THREAD_RESUME_MAX_REPLAY_EVENTS,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to measure orchestration V2 thread ${input.threadId} replay`,
-                cause,
-              }),
-          ),
-        );
-      // Bound stored and projected payload bytes separately; neither bounds process memory.
-      if (
-        stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
-        !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
-      ) {
-        return yield* snapshotThenLive();
-      }
-      if (stats.hasCreateEvent) {
-        const shell = yield* threadManagement.getThreadShell(input.threadId).pipe(
-          Effect.mapError(
-            (cause) =>
-              new OrchestrationV2GetThreadProjectionError({
-                threadId: input.threadId,
-                message: `Failed to locate recreated orchestration V2 thread ${input.threadId}`,
-                cause,
-              }),
-          ),
-        );
-        // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
-        if (shell !== null) return yield* snapshotThenLive();
-      }
-      const replayed = yield* loadReplayThrough(input.afterSequence, highWater);
-      // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
-      if (
-        input.afterSequence < highWater &&
-        input.afterSequence <
-          (yield* applicationEvents.prunedThroughSequence.pipe(
-            Effect.mapError(
-              (cause) =>
-                new OrchestrationV2GetThreadProjectionError({
-                  threadId: input.threadId,
-                  message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
-                  cause,
-                }),
-            ),
-          ))
-      ) {
-        return yield* snapshotThenLive();
-      }
-      // A deleted thread reads as gone: its replay starts at the deletion.
-      const deletion = replayed.findLastIndex((item) => item.event.type === "thread.deleted");
-      const replay = coalesceLiveUpdatedEvents(
-        deletion === -1 ? replayed : replayed.slice(deletion),
-      );
-      const plan = decideThreadResume({
-        afterSequence: input.afterSequence,
-        highWater,
-        replayEventCount: replay.length,
-        replayEncodedBytes: threadReplayEncodedBytes(replay),
-      });
-      if (plan.mode === "snapshot") {
-        return yield* snapshotThenLive();
-      }
-      return initialThenLive(replay, highWater);
+  // Subscribe before reading persisted events to retain concurrent publishes; clients dedupe overlap by sequence.
+  if (input.afterSequence !== undefined) {
+    if (
+      !applicationEvents.holdsCursor({
+        sequence: input.afterSequence,
+        eventLogId: input.eventLogId,
+      })
+    ) {
+      return yield* snapshotThenLive();
     }
+    const highWater = yield* applicationEvents.latestAgentSequence(input.threadId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestrationV2GetThreadProjectionError({
+            threadId: input.threadId,
+            message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
+            cause,
+          }),
+      ),
+    );
+    const prunedThrough = yield* applicationEvents.prunedThroughSequence.pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestrationV2GetThreadProjectionError({
+            threadId: input.threadId,
+            message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
+            cause,
+          }),
+      ),
+    );
+    // An idle thread's cursor sits at its own high-water: nothing was missed, so replay nothing.
+    if (
+      input.afterSequence > highWater ||
+      (input.afterSequence < highWater && input.afterSequence < prunedThrough)
+    ) {
+      return yield* snapshotThenLive();
+    }
+    const stats = yield* applicationEvents
+      .getAgentReplayStats({
+        threadId: input.threadId,
+        afterSequence: input.afterSequence,
+        throughSequence: highWater,
+        maxEvents: THREAD_RESUME_MAX_REPLAY_EVENTS,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestrationV2GetThreadProjectionError({
+              threadId: input.threadId,
+              message: `Failed to measure orchestration V2 thread ${input.threadId} replay`,
+              cause,
+            }),
+        ),
+      );
+    // Bound stored and projected payload bytes separately; neither bounds process memory.
+    if (
+      stats.eventCount > THREAD_RESUME_MAX_REPLAY_EVENTS ||
+      !isThreadReplayRawPayloadSafe(stats.rawPayloadBytes)
+    ) {
+      return yield* snapshotThenLive();
+    }
+    if (stats.hasCreateEvent) {
+      const shell = yield* threadManagement.getThreadShell(input.threadId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestrationV2GetThreadProjectionError({
+              threadId: input.threadId,
+              message: `Failed to locate recreated orchestration V2 thread ${input.threadId}`,
+              cause,
+            }),
+        ),
+      );
+      // Retained creation events may describe deleted threads; replace replay only if a snapshot exists.
+      if (shell !== null) return yield* snapshotThenLive();
+    }
+    const replayed = yield* loadReplayThrough(input.afterSequence, highWater);
+    // Pruning publishes its boundary before deleting, so a pass during the read shows up here.
+    if (
+      input.afterSequence < highWater &&
+      input.afterSequence <
+        (yield* applicationEvents.prunedThroughSequence.pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestrationV2GetThreadProjectionError({
+                threadId: input.threadId,
+                message: `Failed to prepare orchestration V2 thread ${input.threadId} replay`,
+                cause,
+              }),
+          ),
+        ))
+    ) {
+      return yield* snapshotThenLive();
+    }
+    // A deleted thread reads as gone: its replay starts at the deletion.
+    const deletion = replayed.findLastIndex((item) => item.event.type === "thread.deleted");
+    const replay = coalesceLiveUpdatedEvents(deletion === -1 ? replayed : replayed.slice(deletion));
+    const plan = decideThreadResume({
+      afterSequence: input.afterSequence,
+      highWater,
+      replayEventCount: replay.length,
+      replayEncodedBytes: threadReplayEncodedBytes(replay),
+    });
+    if (plan.mode === "snapshot") {
+      return yield* snapshotThenLive();
+    }
+    return initialThenLive(replay, highWater);
+  }
 
-    return yield* snapshotThenLive();
-  },
-);
+  return yield* snapshotThenLive();
+});
 
 // Subscribers receive the same committed object. Share the compact identity, so
 // neither slow consumers nor reads waiting on SQLite keep transcript bodies alive.
@@ -1843,6 +1828,31 @@ const shellReads = new WeakMap<
   Extract<ShellApplicationEvent, { event: unknown }>["event"],
   ShellRead
 >();
+
+const isGetThreadProjectionError = Schema.is(OrchestrationV2GetThreadProjectionError);
+
+/** Keeps the thread hot, restoring it from cold storage, while its snapshot or replay is read. */
+export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subscribeThread")(
+  function* (
+    input: Parameters<typeof openThreadSubscription>[0],
+    preloadAdapter?: Parameters<typeof openThreadSubscription>[1],
+  ) {
+    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    return yield* threadManagement
+      .withThreadReadable(input.threadId, openThreadSubscription(input, preloadAdapter))
+      .pipe(
+        Effect.mapError((cause) =>
+          isGetThreadProjectionError(cause)
+            ? cause
+            : new OrchestrationV2GetThreadProjectionError({
+                threadId: input.threadId,
+                message: `Failed to prepare thread ${input.threadId}`,
+                cause,
+              }),
+        ),
+      );
+  },
+);
 
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: {
@@ -2493,6 +2503,7 @@ export const layerServerConfigWsRpc = (options: {
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           shellOlderSettled: true,
+          shellThreadMembership: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
           threadFind: true,
@@ -3127,6 +3138,16 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
             ...(input.compactShell === true ? { compactShell: true as const } : {}),
             ...(input.compactIds === true ? { idTable: true as const } : {}),
           })),
+        ),
+      [ORCHESTRATION_V2_WS_METHODS.getActiveThreadIds]: (input) =>
+        threadManagement.getActiveThreadIds(input.threadIds).pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestrationV2GetShellSnapshotError({
+                message: "Failed to validate active thread membership.",
+                cause,
+              }),
+          ),
         ),
       [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (input) => {
         const pruneOffWindowMessages = input.acceptPrunedOffWindowMessages === true;

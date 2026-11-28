@@ -39,6 +39,7 @@ export class ConnectionPersistenceError extends Schema.TaggedError<ConnectionPer
       "load-thread",
       "save-thread",
       "remove-thread",
+      "list-threads",
       "load-server-config",
       "save-server-config",
       "load-vcs-refs",
@@ -124,6 +125,15 @@ export class EnvironmentCacheStore extends Context.Service<
       Option.Option<OrchestrationV2ThreadDetailSnapshot>,
       ConnectionPersistenceError
     >;
+    /** Prepare outside the eviction lock, then submit the disk operation for a final check. */
+    readonly scheduleThreadSave?: (
+      environmentId: EnvironmentId,
+      snapshot: OrchestrationV2ThreadDetailSnapshot,
+      commit: (
+        operation: Effect.Effect<void, ConnectionPersistenceError>,
+        isLatest: () => boolean,
+      ) => Effect.Effect<boolean, ConnectionPersistenceError>,
+    ) => Effect.Effect<boolean, ConnectionPersistenceError>;
     readonly saveThread: (
       environmentId: EnvironmentId,
       snapshot: OrchestrationV2ThreadDetailSnapshot,
@@ -142,6 +152,18 @@ export class EnvironmentCacheStore extends Context.Service<
       environmentId: EnvironmentId,
       threadId: ThreadId,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
+    /**
+     * Thread ids with a persisted detail in an environment. Authoritative shell
+     * snapshots reconcile these, so a removal that failed before a restart is
+     * retried without loading any detail body.
+     */
+    readonly listThreadIds: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<ReadonlyArray<ThreadId>, ConnectionPersistenceError>;
+    /**
+     * The last complete server configuration. This deliberately includes provider
+     * metadata so offline task creation can still offer the models a user last saw.
+     */
     readonly loadServerConfig: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<ServerConfig>, ConnectionPersistenceError>;

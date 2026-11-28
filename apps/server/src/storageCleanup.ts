@@ -2699,6 +2699,11 @@ const make = Effect.gen(function* () {
         AND t.thread_id NOT IN (
           SELECT thread_id FROM retained_checkpoint_threads WHERE thread_id IS NOT NULL
         )
+        -- A failed purge can still replay checkpoint chunks after deleting their scope chunks.
+        AND NOT EXISTS (
+          SELECT 1 FROM thread_archive_manifests m
+          WHERE m.thread_id = t.thread_id AND m.status IN ('cold', 'moving')
+        )
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_effect_outbox e
           WHERE e.thread_id = t.thread_id AND e.status IN ('pending', 'running')

@@ -383,10 +383,18 @@ const make = Effect.gen(function* () {
           }
         }
         const rewrite = Effect.gen(function* () {
-          const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
           yield* applyOfflinePragmas(sql);
+          const manifests = yield* sql`
+            SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'thread_archive_manifests'
+          `;
+          const maintenanceLayer =
+            manifests.length > 0
+              ? ProjectionMaintenance.layerWithColdStorage
+              : ProjectionMaintenance.layer;
           yield* onStep("prune-events");
-          const summary = yield* maintenance.pruneEventStore(Effect.void, { offline: true });
+          const summary = yield* ProjectionMaintenance.ProjectionMaintenanceV2.use((maintenance) =>
+            maintenance.pruneEventStore(Effect.void, { offline: true }),
+          ).pipe(Effect.provide(maintenanceLayer));
           yield* onStep("vacuum");
           // VACUUM is required to enable incremental auto_vacuum on existing databases.
           yield* sql`PRAGMA auto_vacuum = INCREMENTAL`;
@@ -404,11 +412,7 @@ const make = Effect.gen(function* () {
         // A stop can cancel the checks. Once shutdown starts writing, finish through search and checkpoint.
         return yield* onExit ? Effect.uninterruptible(rewrite) : rewrite;
       }).pipe(
-        Effect.provide(
-          ProjectionMaintenance.layer.pipe(
-            Layer.provideMerge(NodeSqliteClient.layer({ filename })),
-          ),
-        ),
+        Effect.provide(NodeSqliteClient.layer({ filename })),
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
       );

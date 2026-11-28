@@ -169,6 +169,9 @@ import {
   WS_RPC_SERVER_OPTIONS,
 } from "./ws.ts";
 
+const withThreadReadable: ThreadManagement.ThreadManagementService["Service"]["withThreadReadable"] =
+  (_threadId, read) => read;
+
 it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches real and legacy snapshot changes", () => {
   const base: ServerProvider = {
     instanceId: ProviderInstanceId.make("codex"),
@@ -600,7 +603,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
     });
     const items = yield* subscription.pipe(
       provideServiceOverride(ThreadManagement.ThreadManagementService, {
-        ensureLegacyTranscript: () => Effect.void,
+        withThreadReadable,
         getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
         listActiveSubagentThreadIds: () => Effect.succeed([]),
         streamStoredEventsFrom: (input) => {
@@ -681,7 +684,7 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     }).pipe(
       Effect.flatMap(Stream.runCollect),
       provideServiceOverride(ThreadManagement.ThreadManagementService, {
-        ensureLegacyTranscript: () => Effect.void,
+        withThreadReadable,
         streamStoredEventsFrom: () =>
           Stream.unwrap(
             insert(4, "Next", false).pipe(
@@ -1519,7 +1522,7 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
         Effect.flatMap(Stream.runCollect),
         Effect.map((items) => Array.from(items)),
         provideServiceOverride(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
+          withThreadReadable,
           streamStoredEventsFrom: () => Stream.fromIterable(live),
         }),
       );
@@ -2936,7 +2939,7 @@ it.effect.each([
       });
       const exit = yield* subscription.pipe(
         provideServiceOverride(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
+          withThreadReadable,
           getThreadSnapshot: () => Effect.die("snapshot"),
           listActiveShellIndex: () => Effect.die("snapshot"),
           readShellSnapshot: () => Effect.die("snapshot"),
@@ -2996,7 +2999,7 @@ it.effect("thread resume replays a deleted thread's deletion and nothing recorde
     const items = yield* subscribeOrchestrationV2Thread({ threadId, afterSequence: 0 }).pipe(
       Effect.flatMap(Stream.runCollect),
       provideServiceOverride(ThreadManagement.ThreadManagementService, {
-        ensureLegacyTranscript: () => Effect.void,
+        withThreadReadable,
         streamStoredEventsFrom: () => Stream.empty,
       }),
     );
@@ -3098,7 +3101,7 @@ it.effect("subscribeOrchestrationV2Thread emits text-deltas only when opted in",
         Effect.flatMap(Stream.runCollect),
         Effect.map((items) => Array.from(items)),
         provideServiceOverride(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
+          withThreadReadable,
           streamStoredEventsFrom: () => Stream.fromIterable(liveEvents),
         }),
       );
@@ -3179,7 +3182,7 @@ it.effect(
           Effect.flatMap(Stream.runCollect),
           Effect.map((items) => Array.from(items)),
           provideServiceOverride(ThreadManagement.ThreadManagementService, {
-            ensureLegacyTranscript: () => Effect.void,
+            withThreadReadable,
             streamStoredEventsFrom: () => Stream.fromIterable(live),
           }),
         );
@@ -3325,7 +3328,7 @@ it.effect(
         onAfterSequence?: (afterSequence: number | undefined) => void,
       ) =>
         provideServiceOverride(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
+          withThreadReadable,
           streamStoredEventsFrom: (input) => {
             onAfterSequence?.(input?.afterSequence);
             const afterSequence = input?.afterSequence ?? 0;
@@ -3535,7 +3538,7 @@ it.effect.each(["thread", "shell"] as const)(
       }).pipe(
         Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
         provideServiceOverride(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
+          withThreadReadable,
           getThreadSnapshot: () => Effect.die("snapshot"),
           listActiveShellIndex: () => Effect.die("snapshot"),
           readShellSnapshot: () => Effect.die("snapshot"),
@@ -3662,7 +3665,7 @@ it.effect.each([
       });
       const exit = yield* subscription.pipe(
         provideServiceOverride(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
+          withThreadReadable,
           getThreadSnapshot: () => Effect.die("snapshot"),
           listActiveShellIndex: () => Effect.die("snapshot"),
           readShellSnapshot: () => Effect.die("snapshot"),

@@ -4036,6 +4036,7 @@
   "dca14d90e7fef651": ["Impossible de charger le fil : ", ["cause"]],
   "2eb4c8fb1748b5c1": ["Impossible d’enregistrer le fil : ", ["cause"]],
   "ea0e4080a997ec01": ["Impossible de supprimer le fil : ", ["cause"]],
+  "d3022eaeb515c439": ["Impossible de lister les fils : ", ["cause"]],
   "0e79a773a0e2487c": ["Impossible de charger la configuration du serveur : ", ["cause"]],
   "ab4a9d37b2b61e9c": ["Impossible d’enregistrer la configuration du serveur : ", ["cause"]],
   "1ebdd631272d5865": ["Impossible de charger les refs VCS : ", ["cause"]],

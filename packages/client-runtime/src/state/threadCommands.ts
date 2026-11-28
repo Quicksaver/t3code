@@ -7,6 +7,7 @@ import {
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as Persistence from "../platform/persistence.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -29,6 +30,14 @@ import {
 } from "./runtime.ts";
 import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
+  cachedThreadGeneration,
+  cachedThreadSequenceEpoch,
+  evictCachedThread,
+  isCachedThreadEvicted,
+  retainCachedThreadUnsafe,
+} from "./threadCache.ts";
+import {
+  type ArchiveThreadInput,
   type InterruptThreadTurnInput,
   type UpdateThreadMetadataInput,
   archiveThread,
@@ -94,9 +103,42 @@ export type LoadEarlierThreadHistoryInput = {
   readonly runId?: RunId | null;
 };
 
+export const archiveThreadAndEvictCache = Effect.fn(
+  "EnvironmentCommands.archiveThreadAndEvictCache",
+)(function* (input: ArchiveThreadInput) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const cache = yield* Persistence.EnvironmentCacheStore;
+  const environmentId = supervisor.target.environmentId;
+  const { threadId } = input;
+  return yield* Effect.uninterruptibleMask((restore) => {
+    // Retain the cache state across dispatch so its generation stays comparable.
+    const release = retainCachedThreadUnsafe(cache, environmentId, threadId);
+    const generation = cachedThreadGeneration(cache, environmentId, threadId);
+    const epoch = cachedThreadSequenceEpoch(cache, environmentId);
+    return Effect.gen(function* () {
+      const result = yield* restore(archiveThread(input));
+      // Close the route-teardown race if shell/detail events arrive late, without
+      // overriding a newer authoritative revival. A sequence reset makes this
+      // receipt incomparable, leaving eviction to the shell and detail paths.
+      yield* evictCachedThread(
+        cache,
+        environmentId,
+        threadId,
+        () =>
+          cachedThreadSequenceEpoch(cache, environmentId) === epoch &&
+          (cachedThreadGeneration(cache, environmentId, threadId) === generation ||
+            isCachedThreadEvicted(cache, environmentId, threadId)),
+        result.sequence,
+      );
+      return result;
+    }).pipe(Effect.ensuring(Effect.sync(release)));
+  });
+});
+
 export function createThreadEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     | EnvironmentRegistry
+    | Persistence.EnvironmentCacheStore
     | EnvironmentThreads.EnvironmentThreads
     | ThreadCommandQueue.ThreadCommandQueue
     | SecureRandom.SecureRandom
@@ -126,6 +168,7 @@ export function createThreadEnvironmentAtoms<R, E>(
   type CommandServices =
     | EnvironmentSupervisor.EnvironmentSupervisor
     | EnvironmentRegistry
+    | Persistence.EnvironmentCacheStore
     | EnvironmentThreads.EnvironmentThreads
     | ThreadCommandQueue.ThreadCommandQueue
     | SecureRandom.SecureRandom
@@ -268,7 +311,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     delete: threadCommand("delete", deleteThread),
     closeGuestShare: threadCommand("close-guest-share", closeGuestShare),
     resolveGuestMessage: threadCommand("resolve-guest-message", resolveGuestMessage),
-    archive: threadCommand("archive", archiveThread),
+    archive: threadCommand("archive", archiveThreadAndEvictCache),
     unarchive: threadCommand("unarchive", unarchiveThread),
     settle: threadCommand("settle", settleThread),
     unsettle: threadCommand("unsettle", unsettleThread),

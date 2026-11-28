@@ -37,6 +37,8 @@ export interface SqliteClientConfig {
   readonly readerWorker?: boolean | undefined;
   /** Runs the writer and WAL checkpoints off the event loop. Ignored for in-memory databases. */
   readonly writerWorker?: boolean | undefined;
+  /** Additional database files, such as attached archives, to checkpoint on the same worker. */
+  readonly checkpointAdditionalPaths?: ReadonlyArray<string> | undefined;
 }
 
 // SqlClient masks transaction acquisition, so readOnly carries the caller's interruption policy.
@@ -198,7 +200,8 @@ const NOT_WAL = "ERR_SQLITE_NOT_WAL";
 
 // incremental_vacuum yields one zero-column row per freed page. run() stops at the first.
 // Only drain small batches: zero and overflowing counts can vacuum the entire free list.
-const incrementalVacuum = /^\s*PRAGMA\s+incremental_vacuum\s*\(\s*[1-9]\d{0,3}\s*\)/i;
+const incrementalVacuum =
+  /^\s*PRAGMA\s+(?:[a-z_]\w*\.)?incremental_vacuum\s*\(\s*[1-9]\d{0,3}\s*\)/i;
 
 // Inline worker source also runs in bundles and single-executable builds without module files.
 const workerSource = `
@@ -820,6 +823,8 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
   );
 });
 
+export const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
+
 // A checkpoint copies WAL pages into the database and syncs it. On the writer's thread every
 // write would wait for that sync, so a second connection checkpoints beside the writes.
 const CHECKPOINT_FRAMES = 4_000;
@@ -836,12 +841,74 @@ const WRITER_BACKSTOP_FRAMES = 20_000;
 const checkpointWorkerSource = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
+const { openSync, readSync, closeSync } = require("node:fs");
 let db;
 let frames;
 let passive;
 let deadline;
 let lastAttempt = 0;
+// Attached archives share worker ownership while main keeps its admission protocol.
+const archives = workerData.additionalPaths.map((filename) => ({ filename, statements: undefined }));
+const openArchive = (filename) => {
+  let file;
+  try {
+    file = openSync(filename, "r");
+  } catch (cause) {
+    if (cause.code === "ENOENT") return;
+    throw cause;
+  }
+  const header = Buffer.alloc(20);
+  let wal;
+  try {
+    // Rollback-mode readers can block WAL activation; inspect its header without a SQLite lock.
+    wal = readSync(file, header, 0, header.length, 0) === header.length &&
+      header[18] === 2 && header[19] === 2;
+  } finally {
+    closeSync(file);
+  }
+  if (!wal) return;
+  const db = new DatabaseSync(filename);
+  db.exec("PRAGMA busy_timeout = 0; PRAGMA checkpoint_fullfsync = ON;");
+  // A large-page archive can reach the journal limit before the normal frame threshold.
+  const frameBytes = db.prepare("PRAGMA page_size").get().page_size + 24;
+  return {
+    retryFrames: Math.min(workerData.frames, Math.ceil(workerData.walLimit / frameBytes)),
+    frames: db.prepare("PRAGMA wal_checkpoint(NOOP)"),
+    checkpoint: db.prepare("PRAGMA wal_checkpoint(PASSIVE)"),
+  };
+};
+let archiveRetry;
+const checkArchives = (force = false) => {
+  let archivePending = false;
+  for (const archive of archives) {
+    try {
+      const statements = archive.statements ??= openArchive(archive.filename);
+      if (statements === undefined) continue;
+      let state = statements.frames.get();
+      const pending = state.log > state.checkpointed && state.log >= statements.retryFrames;
+      if (state.log - state.checkpointed >= workerData.frames || (force && pending)) {
+        statements.checkpoint.get();
+        state = statements.frames.get();
+      }
+      // A pinned tail can prevent a large archive WAL from resetting even after writes stop.
+      if (state.log > state.checkpointed && state.log >= statements.retryFrames) archivePending = true;
+    } catch (cause) {
+      if ((cause.errcode & 0xff) !== 5) throw cause;
+      archivePending = true;
+    }
+  }
+  if (archivePending) {
+    archiveRetry ??= setTimeout(() => {
+      archiveRetry = undefined;
+      run(false, true);
+    }, workerData.maxAgeMs);
+  } else {
+    clearTimeout(archiveRetry);
+    archiveRetry = undefined;
+  }
+};
 const check = (force) => {
+  checkArchives();
   if (db === undefined) {
     db = new DatabaseSync(workerData.filename);
     db.exec("PRAGMA busy_timeout = 5000;");
@@ -871,14 +938,20 @@ const check = (force) => {
   else lastAttempt = 0;
   parentPort.postMessage({ type: "checked", log: state.log, checkpointed: state.checkpointed });
 };
-const run = (force) => {
+const run = (force, archiveOnly = false) => {
   try {
-    check(force);
+    if (archiveOnly) checkArchives(true);
+    else check(force);
   } catch (error) {
     parentPort.postMessage({ type: "failed", message: String(error && error.message ? error.message : error) });
   }
 };
-parentPort.on("message", () => run(false));
+parentPort.on("message", (message) => {
+  if (message === "barrier") {
+    run(false);
+    parentPort.postMessage("barrier");
+  } else run(false);
+});
 `;
 
 const sqliteVersion = () => {
@@ -891,7 +964,10 @@ const sqliteVersion = () => {
 };
 
 // Returns the writer's per-statement notification, or undefined when the writer checkpoints alone.
-const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
+const startCheckpointWorker = Effect.fnUntraced(function* (
+  filename: string,
+  additionalPaths: ReadonlyArray<string>,
+) {
   const warn = (reason: string) =>
     Effect.logWarning("SQLite checkpoint worker unavailable; the writer checkpoints its own WAL", {
       reason,
@@ -909,7 +985,9 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
         eval: true,
         workerData: {
           filename,
+          additionalPaths: [...new Set(additionalPaths)].filter((path) => path !== filename),
           frames: CHECKPOINT_FRAMES,
+          walLimit: WAL_SIZE_LIMIT_BYTES,
           maxAgeMs: CHECKPOINT_MAX_AGE_MS,
         },
       }),
@@ -1115,7 +1193,10 @@ const make = Effect.fn("makeWithDatabase")(function* (
   const opened = yield* writerConnection;
   // Started after the writer, so it stops first and the writer's close can checkpoint.
   if (writerWorker && options.readonly !== true) {
-    checkpointAfterWrite = yield* startCheckpointWorker(options.filename);
+    checkpointAfterWrite = yield* startCheckpointWorker(
+      options.filename,
+      options.checkpointAdditionalPaths ?? [],
+    );
     if (checkpointAfterWrite !== undefined) {
       yield* opened.executeUnprepared(
         `PRAGMA wal_autocheckpoint = ${WRITER_BACKSTOP_FRAMES}`,
