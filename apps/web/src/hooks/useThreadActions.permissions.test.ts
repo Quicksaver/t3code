@@ -213,6 +213,7 @@ vi.mock("../lib/archivedThreadsState", () => ({
     state.archivedProjects.filter((project) => project.environmentId === environmentId),
 }));
 vi.mock("../lib/composerDraftUploads", () => ({
+  releaseArchivedComposerDraftUploads: () => state.localEffects.push("release-uploads"),
   releaseComposerDraftUploads: (ref: ScopedThreadRef) =>
     state.localEffects.push(`release-uploads:${ref.threadId}`),
 }));

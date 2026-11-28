@@ -9689,6 +9689,7 @@
   "dca14d90e7fef651": ["Nie udało się wczytać wątku: ", ["cause"]],
   "2eb4c8fb1748b5c1": ["Nie udało się zapisać wątku: ", ["cause"]],
   "ea0e4080a997ec01": ["Nie udało się usunąć wątku: ", ["cause"]],
+  "d3022eaeb515c439": ["Nie udało się pobrać listy wątków: ", ["cause"]],
   "0e79a773a0e2487c": ["Nie udało się wczytać konfiguracji serwera: ", ["cause"]],
   "ab4a9d37b2b61e9c": ["Nie udało się zapisać konfiguracji serwera: ", ["cause"]],
   "1ebdd631272d5865": ["Nie udało się wczytać refów vcs: ", ["cause"]],

@@ -196,6 +196,14 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     Uploads.shared.cancel(id)
   }
 
+  func listCacheFiles(path: String) throws -> any Promise<[String]> {
+    return .async {
+      let url = try Self.cacheURL(path)
+      guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+      return try FileManager.default.contentsOfDirectory(atPath: url.path)
+    }
+  }
+
   func cacheFilesSize(path: String) throws -> any Promise<Double> {
     return .async {
       let url = try Self.cacheURL(path)

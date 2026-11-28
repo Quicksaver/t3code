@@ -1,3 +1,4 @@
+import { makeInMemoryStorage } from "../../testkit/FakePlatform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -180,6 +181,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
       Layer.provide(Layer.succeed(EnvironmentShells.EnvironmentShells, shells)),
       Layer.provideMerge(
         Layer.mergeAll(
+          makeInMemoryStorage().makeLayer(),
           Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
             run: (_environmentId, effect) =>
               Effect.provideService(

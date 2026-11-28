@@ -1,6 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { releaseArchivedComposerDraftUploads } from "../lib/composerDraftUploads";
 import { useThreadActions } from "./useThreadActions";
 import { threadEnvironment } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
@@ -56,7 +57,10 @@ vi.mock("./useHandleNewThread", () => ({
   },
 }));
 vi.mock("../composerDraftStore", () => ({ useComposerDraftStore: () => vi.fn() }));
-vi.mock("../lib/composerDraftUploads", () => ({ releaseComposerDraftUploads: vi.fn() }));
+vi.mock("../lib/composerDraftUploads", () => ({
+  releaseComposerDraftUploads: vi.fn(),
+  releaseArchivedComposerDraftUploads: vi.fn(),
+}));
 vi.mock("../terminalUiStateStore", () => ({ useTerminalUiStateStore: () => vi.fn() }));
 vi.mock("../uiStateStore", () => ({ useUiStateStore: () => vi.fn() }));
 vi.mock("../lib/announce", () => ({ announce: vi.fn(), cancelAnnouncement: vi.fn() }));
@@ -128,6 +132,7 @@ function currentUndo() {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.mocked(releaseArchivedComposerDraftUploads).mockClear();
   for (const command of Object.values(commands)) {
     command.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   }
@@ -170,6 +175,12 @@ describe("unpin Undo", () => {
 });
 
 describe("archive Undo", () => {
+  it("keeps draft uploads when archive fails", async () => {
+    commands.archive.mockResolvedValueOnce({ _tag: "Failure" });
+    await useThreadActions().archiveThread(target);
+    expect(releaseArchivedComposerDraftUploads).not.toHaveBeenCalled();
+  });
+
   it.each([{ name: "returns to the thread when archiving left it", leaves: false }])(
     "unarchives and $name",
     async ({ leaves }) => {
@@ -180,6 +191,7 @@ describe("archive Undo", () => {
       };
       const actions = useThreadActions();
       await actions.archiveThread(target);
+      expect(releaseArchivedComposerDraftUploads).toHaveBeenCalledWith(target);
       expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Archived", count: 1 });
       expect(add).not.toHaveBeenCalled();
       // The unarchive reply arrives before the shell stream lists the thread again.

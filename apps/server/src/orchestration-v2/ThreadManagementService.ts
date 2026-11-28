@@ -90,6 +90,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import * as ThreadColdStorage from "./ThreadColdStorage.ts";
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
@@ -454,6 +455,18 @@ export interface ThreadManagementServiceShape {
   readonly ensureLegacyTranscript: (
     threadId: ThreadId,
   ) => Effect.Effect<void, LegacyV1ThreadImporter.LegacyV1ThreadImportError>;
+  /**
+   * Runs `read` against the thread's conversation rows: restores a cold archived
+   * thread, hydrates its V1 transcript, and keeps it hot until `read` ends.
+   */
+  readonly withThreadReadable: <A, E, R>(
+    threadId: ThreadId,
+    read: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<
+    A,
+    E | LegacyV1ThreadImporter.LegacyV1ThreadImportError | ThreadColdStorage.ThreadColdStorageError,
+    R
+  >;
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<
@@ -512,6 +525,7 @@ export interface ThreadManagementServiceShape {
       | "threadIds"
     >,
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
+  readonly getActiveThreadIds: Orchestrator.OrchestratorV2["Service"]["getActiveThreadIds"];
   readonly listActiveSubagentThreadIds: Orchestrator.OrchestratorV2["Service"]["listActiveSubagentThreadIds"];
   readonly countThreads: Orchestrator.OrchestratorV2["Service"]["countThreads"];
   readonly listActiveShellIndex: Orchestrator.OrchestratorV2["Service"]["listActiveShellIndex"];
@@ -688,6 +702,8 @@ const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
+const isThreadColdStorageError = Schema.is(ThreadColdStorage.ThreadColdStorageError);
+
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -742,6 +758,7 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => Option.none()),
       Effect.map(Option.isSome),
     );
+  const coldStorage = yield* ThreadColdStorage.ThreadColdStorage;
 
   const ensureLegacyTranscript = Effect.fn(
     "orchestrationV2.threadManagement.ensureLegacyTranscript",
@@ -757,49 +774,37 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const ensureProjectionTranscript = (threadId: ThreadId) =>
-    ensureLegacyTranscript(threadId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new Orchestrator.OrchestratorProjectionError({
-            threadId,
-            cause,
-          }),
-      ),
-    );
+  const withThreadReadable: ThreadManagementServiceShape["withThreadReadable"] = (threadId, read) =>
+    coldStorage.withHot(threadId, ensureLegacyTranscript(threadId).pipe(Effect.andThen(read)));
 
-  const ensureCommandTranscripts = Effect.fn(
-    "orchestrationV2.threadManagement.ensureCommandTranscripts",
-  )(function* (command: OrchestrationV2ServerCommand) {
-    yield* Effect.forEach(
-      existingThreadIdsForCommand(command),
-      (threadId) => ensureLegacyTranscript(threadId),
-      { discard: true },
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new Orchestrator.OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause,
-          }),
-      ),
-    );
-  });
+  // Projection reads keep their own errors; hydration failures become projection errors.
+  const withProjection = <A, E, R>(threadId: ThreadId, read: Effect.Effect<A, E, R>) =>
+    coldStorage
+      .withHot(
+        threadId,
+        ensureLegacyTranscript(threadId).pipe(
+          Effect.mapError(
+            (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+          ),
+          Effect.andThen(read),
+        ),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          isThreadColdStorageError(cause)
+            ? new Orchestrator.OrchestratorProjectionError({ threadId, cause })
+            : cause,
+        ),
+      );
 
   const getThreadProjection: ThreadManagementServiceShape["getThreadProjection"] = (threadId) =>
-    ensureProjectionTranscript(threadId).pipe(
-      Effect.andThen(orchestrator.getThreadProjection(threadId)),
-    );
+    withProjection(threadId, orchestrator.getThreadProjection(threadId));
 
   const getCheckpointContext: ThreadManagementServiceShape["getCheckpointContext"] = (threadId) =>
-    ensureProjectionTranscript(threadId).pipe(
-      Effect.andThen(orchestrator.getCheckpointContext(threadId)),
-    );
+    withProjection(threadId, orchestrator.getCheckpointContext(threadId));
 
   const getThreadSnapshot: ThreadManagementServiceShape["getThreadSnapshot"] = (threadId) =>
-    ensureProjectionTranscript(threadId).pipe(
-      Effect.andThen(orchestrator.getThreadSnapshot(threadId)),
+    withProjection(threadId, orchestrator.getThreadSnapshot(threadId)).pipe(
       Effect.map((snapshot) => {
         observe?.("snapshot", snapshot.projection.visibleTurnItems);
         return snapshot;
@@ -809,37 +814,41 @@ const make = Effect.gen(function* () {
   const transcriptExportPermits = yield* Semaphore.make(2);
   const getThreadTranscript = Effect.fn("orchestrationV2.threadManagement.getThreadTranscript")(
     function* (threadId: ThreadId) {
-      yield* ensureProjectionTranscript(threadId);
-      const byteFloor = yield* orchestrator.getTranscriptByteFloor(
+      return yield* withProjection(
         threadId,
-        PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+        Effect.gen(function* () {
+          const byteFloor = yield* orchestrator.getTranscriptByteFloor(
+            threadId,
+            PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+          );
+          if (byteFloor > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+            return yield* new ThreadTranscriptTooLargeError({ threadId });
+          }
+          const { projection } = yield* orchestrator.getThreadSnapshot(threadId);
+          const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
+          const transcript = {
+            threadId: projection.thread.id,
+            title: projection.thread.title,
+            updatedAt: projection.updatedAt,
+            items: yield* withLiveRows(projection.visibleTurnItems),
+          };
+          let sizeBytes = Buffer.byteLength(
+            threadTranscriptHeader(yield* environment.getEnvironmentId, transcript),
+            "utf8",
+          );
+          if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+            return yield* new ThreadTranscriptTooLargeError({ threadId });
+          }
+          for (const row of transcript.items) {
+            sizeBytes += projectedRowEncodedBytes(row) + 1;
+            if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+              return yield* new ThreadTranscriptTooLargeError({ threadId });
+            }
+          }
+          observe?.("export", transcript.items);
+          return transcript;
+        }),
       );
-      if (byteFloor > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-        return yield* new ThreadTranscriptTooLargeError({ threadId });
-      }
-      const { projection } = yield* orchestrator.getThreadSnapshot(threadId);
-      const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-      const transcript = {
-        threadId: projection.thread.id,
-        title: projection.thread.title,
-        updatedAt: projection.updatedAt,
-        items: yield* withLiveRows(projection.visibleTurnItems),
-      };
-      let sizeBytes = Buffer.byteLength(
-        threadTranscriptHeader(yield* environment.getEnvironmentId, transcript),
-        "utf8",
-      );
-      if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-        return yield* new ThreadTranscriptTooLargeError({ threadId });
-      }
-      for (const row of transcript.items) {
-        sizeBytes += projectedRowEncodedBytes(row) + 1;
-        if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-          return yield* new ThreadTranscriptTooLargeError({ threadId });
-        }
-      }
-      observe?.("export", transcript.items);
-      return transcript;
     },
     transcriptExportPermits.withPermits(1),
   );
@@ -847,8 +856,7 @@ const make = Effect.gen(function* () {
     threadId,
     options,
   ) =>
-    ensureProjectionTranscript(threadId).pipe(
-      Effect.andThen(orchestrator.getThreadSnapshotWindow(threadId, options)),
+    withProjection(threadId, orchestrator.getThreadSnapshotWindow(threadId, options)).pipe(
       Effect.map((snapshot) => {
         observe?.("window", snapshot.projection.visibleTurnItems);
         return snapshot;
@@ -910,11 +918,45 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const dispatch: ThreadManagementServiceShape["dispatch"] = (command) => {
-    const result = ensureCommandTranscripts(command).pipe(
+  const dispatch: ThreadManagementServiceShape["dispatch"] = Effect.fn(
+    "ThreadManagementService.dispatch",
+  )((command) => {
+    const threadIds = existingThreadIdsForCommand(command);
+    const asDispatchError = (cause: unknown) =>
+      new Orchestrator.OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const hydrated = Effect.forEach(threadIds, ensureLegacyTranscript, { discard: true }).pipe(
+      Effect.mapError(asDispatchError),
       Effect.andThen(assertDispatchTargetEnabled(command)),
       Effect.andThen(orchestrator.dispatch(command)),
     );
+    // Each thread the command reads stays hot until it commits. Deletion purges
+    // a cold thread without restoring it.
+    const leased =
+      command.type === "thread.delete"
+        ? hydrated
+        : threadIds.reduceRight(
+            (inner, threadId) =>
+              coldStorage
+                .withHot(threadId, inner, { unarchive: command.type === "thread.unarchive" })
+                .pipe(
+                  Effect.catchTags({
+                    ThreadColdStorageError: (cause) => Effect.fail(asDispatchError(cause)),
+                  }),
+                ),
+            hydrated,
+          );
+    // Either way the thread's bundle is settled off the command's path: dropped
+    // after an unarchive, or the thread moved back after a failed one.
+    const result =
+      command.type === "thread.unarchive"
+        ? leased.pipe(
+            Effect.onExit(() => coldStorage.scheduleArchive(command.threadId).pipe(Effect.ignore)),
+          )
+        : leased;
     if (!observe || command.type !== "thread.visit" || !command.opened) return result;
     return result.pipe(
       Effect.map((response) => {
@@ -922,15 +964,17 @@ const make = Effect.gen(function* () {
         return response;
       }),
     );
-  };
+  });
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
     fields,
     filter,
   ) =>
-    ensureProjectionTranscript(input.threadId).pipe(
-      Effect.andThen(orchestrator.getThreadRecords(input.threadId, fields, filter)),
+    withProjection(
+      input.threadId,
+      orchestrator.getThreadRecords(input.threadId, fields, filter),
+    ).pipe(
       Effect.mapError(
         (cause) =>
           new ThreadManagementProjectionLoadError({
@@ -1179,70 +1223,76 @@ const make = Effect.gen(function* () {
 
   const submitRunOutput: ThreadManagementServiceShape["submitRunOutput"] = Effect.fn(
     "ThreadManagementService.submitRunOutput",
-  )(function* (input) {
-    const records = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
-    // A retry of a submission already taken answers for the run it went to, which a run asked for
-    // a result since may have followed. Replaying the receipt ignores the command's run and value.
-    const receipt = yield* receipts
-      .getByCommandId(input.commandId)
-      .pipe(Effect.orElseSucceed(() => Option.none()));
-    const anyRun = records.runs[0];
-    if (Option.isSome(receipt) && receipt.value.status === "accepted" && anyRun !== undefined) {
-      const replayed = yield* orchestrator.dispatch({
+  )(
+    function* (input) {
+      const records = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
+      // A retry of a submission already taken answers for the run it went to, which a run asked for
+      // a result since may have followed. Replaying the receipt ignores the command's run and value.
+      const receipt = yield* receipts
+        .getByCommandId(input.commandId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      const anyRun = records.runs[0];
+      if (Option.isSome(receipt) && receipt.value.status === "accepted" && anyRun !== undefined) {
+        const replayed = yield* orchestrator.dispatch({
+          type: "run.output.submit",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          runId: anyRun.id,
+          value: null,
+        });
+        const runId = replayed.storedEvents.find(
+          ({ event }) => event.type === "run.output-submitted",
+        )?.event.runId;
+        if (runId !== undefined) return { runId };
+      }
+      const active = latestActiveRun(records);
+      // A turn that ended without its result still owes it: the agent may have ended it to wait
+      // for something, and answer from the turn that woke it. Only the newest started run asked for
+      // one can owe it, and only while the agent's conversation still reaches it.
+      const asked = records.runs
+        .filter(
+          (candidate) =>
+            candidate.outputSchema !== undefined &&
+            candidate.status !== "queued" &&
+            !cancelledBeforeStart(candidate),
+        )
+        .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+      const owing = asked?.status === "completed" && asked.output === undefined ? asked : undefined;
+      const forgotten =
+        owing !== undefined &&
+        records.runs.some(
+          (later) => later.freshContext === true && later.ordinal > owing.ordinal,
+        ) &&
+        contextBoundaryOrdinal(
+          yield* orchestrator.getThreadRecords(input.threadId, ["runs", "turnItems"]),
+        ) > owing.ordinal;
+      const owed = forgotten ? undefined : owing;
+      const run = active?.outputSchema !== undefined ? active : owed;
+      if (active === undefined || run?.outputSchema === undefined) {
+        return yield* new ThreadManagementRunOutputRejectedError({
+          threadId: input.threadId,
+          problem: "This turn was not asked for a result. Reply in your message instead.",
+        });
+      }
+      const checked = yield* checkOutput(run.outputSchema, input.json);
+      if (Result.isFailure(checked)) {
+        return yield* new ThreadManagementRunOutputRejectedError({
+          threadId: input.threadId,
+          problem: checked.failure.problem,
+          ...(checked.failure.cause === undefined ? {} : { cause: checked.failure.cause }),
+        });
+      }
+      yield* dispatch({
         type: "run.output.submit",
         commandId: input.commandId,
         threadId: input.threadId,
-        runId: anyRun.id,
-        value: null,
+        runId: run.id,
+        value: checked.success,
       });
-      const runId = replayed.storedEvents.find(({ event }) => event.type === "run.output-submitted")
-        ?.event.runId;
-      if (runId !== undefined) return { runId };
-    }
-    const active = latestActiveRun(records);
-    // A turn that ended without its result still owes it: the agent may have ended it to wait
-    // for something, and answer from the turn that woke it. Only the newest started run asked for
-    // one can owe it, and only while the agent's conversation still reaches it.
-    const asked = records.runs
-      .filter(
-        (candidate) =>
-          candidate.outputSchema !== undefined &&
-          candidate.status !== "queued" &&
-          !cancelledBeforeStart(candidate),
-      )
-      .toSorted((left, right) => right.ordinal - left.ordinal)[0];
-    const owing = asked?.status === "completed" && asked.output === undefined ? asked : undefined;
-    const forgotten =
-      owing !== undefined &&
-      records.runs.some((later) => later.freshContext === true && later.ordinal > owing.ordinal) &&
-      contextBoundaryOrdinal(
-        yield* orchestrator.getThreadRecords(input.threadId, ["runs", "turnItems"]),
-      ) > owing.ordinal;
-    const owed = forgotten ? undefined : owing;
-    const run = active?.outputSchema !== undefined ? active : owed;
-    if (active === undefined || run?.outputSchema === undefined) {
-      return yield* new ThreadManagementRunOutputRejectedError({
-        threadId: input.threadId,
-        problem: "This turn was not asked for a result. Reply in your message instead.",
-      });
-    }
-    const checked = yield* checkOutput(run.outputSchema, input.json);
-    if (Result.isFailure(checked)) {
-      return yield* new ThreadManagementRunOutputRejectedError({
-        threadId: input.threadId,
-        problem: checked.failure.problem,
-        ...(checked.failure.cause === undefined ? {} : { cause: checked.failure.cause }),
-      });
-    }
-    yield* dispatch({
-      type: "run.output.submit",
-      commandId: input.commandId,
-      threadId: input.threadId,
-      runId: run.id,
-      value: checked.success,
-    });
-    return { runId: run.id };
-  });
+      return { runId: run.id };
+    },
+    (effect, input) => withProjection(input.threadId, effect),
+  );
 
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
     "ThreadManagementService.waitForThread",
@@ -1970,13 +2020,15 @@ const make = Effect.gen(function* () {
       } as const;
     },
     (effect, input) =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          isForceStopThreadError(cause)
-            ? cause
-            : new OrchestrationV2ForceStopThreadError({ threadId: input.threadId, cause }),
+      coldStorage
+        .withHot(input.threadId, effect)
+        .pipe(
+          Effect.mapError((cause) =>
+            isForceStopThreadError(cause)
+              ? cause
+              : new OrchestrationV2ForceStopThreadError({ threadId: input.threadId, cause }),
+          ),
         ),
-      ),
   );
 
   const stopWorkflow: ThreadManagementServiceShape["stopWorkflow"] = Effect.fn(
@@ -2062,7 +2114,15 @@ const make = Effect.gen(function* () {
         ),
       );
     },
-    (effect, input) => effect.pipe((effect) => threadDispatch.withLock(input.threadId, effect)),
+    (effect, input) =>
+      coldStorage.withHot(input.threadId, threadDispatch.withLock(input.threadId, effect)).pipe(
+        Effect.catchTags({
+          ThreadColdStorageError: (cause) =>
+            Effect.fail(
+              new OrchestrationV2StopWorkflowError({ ...input, reason: "unavailable", cause }),
+            ),
+        }),
+      ),
   );
 
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
@@ -2247,13 +2307,16 @@ const make = Effect.gen(function* () {
         let shouldStop = activeChildThreadIds.has(threadId);
         let hasAppOwnedChildren = true;
         if (!shouldStop) {
-          const child = yield* orchestrator.getThreadRecords(
+          const child = yield* withProjection(
             threadId,
-            ["runs", "providerThreads", "turnItems", "subagents"],
-            {
-              turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
-              turnItemStatuses: ["pending", "running", "waiting"],
-            },
+            orchestrator.getThreadRecords(
+              threadId,
+              ["runs", "providerThreads", "turnItems", "subagents"],
+              {
+                turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
+                turnItemStatuses: ["pending", "running", "waiting"],
+              },
+            ),
           );
           shouldStop = childNeedsStop(child);
           hasAppOwnedChildren = child.subagents.some(
@@ -2287,43 +2350,44 @@ const make = Effect.gen(function* () {
 
   return ThreadManagementService.of({
     ensureLegacyTranscript,
+    // Search pulls run lazily, so each database read needs its own hot lease.
     searchThreadStream: (input) =>
-      Stream.unwrap(
-        ensureProjectionTranscript(input.threadId).pipe(
-          Effect.as(orchestrator.searchThreadStream(input)),
-        ),
+      Stream.transformPull(orchestrator.searchThreadStream(input), (pull) =>
+        Effect.succeed(withProjection(input.threadId, pull)),
       ),
     searchThread: Effect.fn("ThreadManagementService.searchThread")(function (input) {
-      return ensureProjectionTranscript(input.threadId).pipe(
-        Effect.andThen(orchestrator.searchThread(input)),
-      );
+      return withProjection(input.threadId, orchestrator.searchThread(input));
     }),
+    withThreadReadable,
     dispatch,
     getThreadHistoryPage: Effect.fn("ThreadManagementService.getThreadHistoryPage")(
-      function* (threadId, cursor, throughEntryId, conversationOnly, workMode, throughStart) {
-        yield* ensureProjectionTranscript(threadId);
-        const firstItemId =
-          throughStart && workMode !== "work"
-            ? (yield* orchestrator.getTimelinePage(threadId, {
-                limit: 1,
-                view: conversationOnly ? "messages" : "activity",
-              })).items[0]?.sourceItemId
-            : undefined;
-        const page = yield* orchestrator.getThreadHistoryPage(
+      function (threadId, cursor, throughEntryId, conversationOnly, workMode, throughStart) {
+        return withProjection(
           threadId,
-          cursor,
-          firstItemId ?? throughEntryId,
-          conversationOnly,
-          workMode,
+          Effect.gen(function* () {
+            const firstItemId =
+              throughStart && workMode !== "work"
+                ? (yield* orchestrator.getTimelinePage(threadId, {
+                    limit: 1,
+                    view: conversationOnly ? "messages" : "activity",
+                  })).items[0]?.sourceItemId
+                : undefined;
+            const page = yield* orchestrator.getThreadHistoryPage(
+              threadId,
+              cursor,
+              firstItemId ?? throughEntryId,
+              conversationOnly,
+              workMode,
+            );
+            observe?.(workMode === "work" ? "work" : "history", page.items);
+            return page;
+          }),
         );
-        observe?.(workMode === "work" ? "work" : "history", page.items);
-        return page;
       },
     ),
     getTimelinePage: Effect.fn("ThreadManagementService.getTimelinePage")(
       function (threadId, options) {
-        return ensureProjectionTranscript(threadId).pipe(
-          Effect.andThen(orchestrator.getTimelinePage(threadId, options)),
+        return withProjection(threadId, orchestrator.getTimelinePage(threadId, options)).pipe(
           Effect.flatMap((page) =>
             withLiveRows(page.items).pipe(Effect.map((items) => ({ ...page, items }))),
           ),
@@ -2331,25 +2395,18 @@ const make = Effect.gen(function* () {
       },
     ),
     getMessageCount: Effect.fn("ThreadManagementService.getMessageCount")(function (threadId) {
-      return ensureProjectionTranscript(threadId).pipe(
-        Effect.andThen(orchestrator.getMessageCount(threadId)),
-      );
+      return withProjection(threadId, orchestrator.getMessageCount(threadId));
     }),
     getRunCount: Effect.fn("ThreadManagementService.getRunCount")(function (threadId) {
-      return ensureProjectionTranscript(threadId).pipe(
-        Effect.andThen(orchestrator.getRunCount(threadId)),
-      );
+      return withProjection(threadId, orchestrator.getRunCount(threadId));
     }),
     getMessagesById: Effect.fn("ThreadManagementService.getMessagesById")(
       function (threadId, messageIds) {
-        return ensureProjectionTranscript(threadId).pipe(
-          Effect.andThen(orchestrator.getMessagesById(threadId, messageIds)),
-        );
+        return withProjection(threadId, orchestrator.getMessagesById(threadId, messageIds));
       },
     ),
     getTurnItem: Effect.fn("ThreadManagementService.getTurnItem")(function (input) {
-      return ensureProjectionTranscript(input.threadId).pipe(
-        Effect.andThen(orchestrator.getTurnItem(input)),
+      return withProjection(input.threadId, orchestrator.getTurnItem(input)).pipe(
         Effect.flatMap((item) =>
           item === null ? Effect.succeed(null) : commandOutput.withLiveOutput(item),
         ),
@@ -2362,9 +2419,15 @@ const make = Effect.gen(function* () {
     }),
     getThreadRecords: Effect.fn("ThreadManagementService.getThreadRecords")(
       function (threadId, fields, filter) {
-        return ensureProjectionTranscript(threadId).pipe(
-          Effect.andThen(orchestrator.getThreadRecords(threadId, fields, filter)),
-        );
+        // Shell-only reads do not need a cold thread's conversation rows.
+        return fields.length === 0
+          ? ensureLegacyTranscript(threadId).pipe(
+              Effect.mapError(
+                (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+              ),
+              Effect.andThen(orchestrator.getThreadRecords(threadId, fields, filter)),
+            )
+          : withProjection(threadId, orchestrator.getThreadRecords(threadId, fields, filter));
       },
     ),
     getWorkspaceMoveBlocker: orchestrator.getWorkspaceMoveBlocker,
@@ -2382,13 +2445,17 @@ const make = Effect.gen(function* () {
     listActiveSubagentThreadIds: orchestrator.listActiveSubagentThreadIds,
     countThreads: orchestrator.countThreads,
     listActiveShellIndex: orchestrator.listActiveShellIndex,
+    getActiveThreadIds: orchestrator.getActiveThreadIds,
     listOlderSettledThreads: orchestrator.listOlderSettledThreads,
     readShellSnapshot: orchestrator.readShellSnapshot,
     getThreadShell: orchestrator.getThreadShell,
     findAppOwnedTaskThreadId: orchestrator.findAppOwnedTaskThreadId,
     listAppOwnedChildThreadIds: Effect.fn("ThreadManagementService.listAppOwnedChildThreadIds")(
       function (threadId) {
-        return ensureProjectionTranscript(threadId).pipe(
+        return ensureLegacyTranscript(threadId).pipe(
+          Effect.mapError(
+            (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+          ),
           Effect.andThen(orchestrator.listAppOwnedChildThreadIds(threadId)),
         );
       },
