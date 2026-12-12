@@ -14697,5 +14697,37 @@
   "35191466396e93e0": ["+", ["percent"], " % jetzt"],
   "eb1790e015a8b351": ["+", ["percent"], " % Wird gleich zurückgesetzt"],
   "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]],
-  "f6045ecabff04236": [["name"], " konnte auf ", ["environment"], " nicht ausgeführt werden"]
+  "f6045ecabff04236": [["name"], " konnte auf ", ["environment"], " nicht ausgeführt werden"],
+  "0f80253bfc75844a": "Breakdown",
+  "30c0fc7e1f70e5d2": ["ID ", ["id"]],
+  "b610a6012d85d224": "Some unpriced",
+  "fa9f7f538b97854d": [["share"], " der Tokens · keine bekannten Preise"],
+  "537e46319d96bb6d": [["share"], " der Tokens · ", ["cost"]],
+  "cf2ff8847f78cd79": [
+    "keine bekannten Preise · ",
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "Token",
+        "other": "Tokens"
+      }
+    ]
+  ],
+  "a9f93d88f46da966": [
+    ["share"],
+    " der Kosten · ",
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "one": "Token",
+        "other": "Tokens"
+      }
+    ]
+  ]
 }

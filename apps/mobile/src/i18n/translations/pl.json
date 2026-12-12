@@ -15785,5 +15785,41 @@
   "35191466396e93e0": ["+", ["percent"], "% teraz"],
   "eb1790e015a8b351": ["+", ["percent"], "% resetuje się za chwilę"],
   "8e371011c030c973": ["+", ["percent"], "% za ", ["duration"]],
-  "f6045ecabff04236": ["Nie udało się uruchomić ", ["name"], " w środowisku ", ["environment"]]
+  "f6045ecabff04236": ["Nie udało się uruchomić ", ["name"], " w środowisku ", ["environment"]],
+  "0f80253bfc75844a": "Breakdown",
+  "30c0fc7e1f70e5d2": ["ID ", ["id"]],
+  "b610a6012d85d224": "Some unpriced",
+  "fa9f7f538b97854d": [["share"], " tokenów · brak znanych stawek"],
+  "537e46319d96bb6d": [["share"], " tokenów · ", ["cost"]],
+  "cf2ff8847f78cd79": [
+    "brak znanych stawek · ",
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "few": "tokeny",
+        "many": "tokenów",
+        "one": "token",
+        "other": "tokena"
+      }
+    ]
+  ],
+  "a9f93d88f46da966": [
+    ["share"],
+    " kosztu · ",
+    ["tokens"],
+    " ",
+    [
+      "n",
+      "plural",
+      {
+        "few": "tokeny",
+        "many": "tokenów",
+        "one": "token",
+        "other": "tokena"
+      }
+    ]
+  ]
 }

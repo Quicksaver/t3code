@@ -14511,5 +14511,12 @@
   "35191466396e93e0": ["+", ["percent"], " % nu"],
   "eb1790e015a8b351": ["+", ["percent"], " % Återställs strax"],
   "8e371011c030c973": ["+", ["percent"], " % om ", ["duration"]],
-  "f6045ecabff04236": ["Det gick inte att köra ", ["name"], " på ", ["environment"]]
+  "f6045ecabff04236": ["Det gick inte att köra ", ["name"], " på ", ["environment"]],
+  "0f80253bfc75844a": "Breakdown",
+  "30c0fc7e1f70e5d2": ["ID ", ["id"]],
+  "b610a6012d85d224": "Some unpriced",
+  "fa9f7f538b97854d": [["share"], " av token · inga kända priser"],
+  "537e46319d96bb6d": [["share"], " av token · ", ["cost"]],
+  "cf2ff8847f78cd79": ["inga kända priser · ", ["tokens"], " token"],
+  "a9f93d88f46da966": [["share"], " av kostnaden · ", ["tokens"], " token"]
 }
