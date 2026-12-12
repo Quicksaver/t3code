@@ -13475,5 +13475,7 @@
   "191d679d77d4fa30": "Datei",
   "9adb474d32ca4ce3": "Wieder andocken",
   "b0bb75d07aed2952": "Dieser Tab ist in einem eigenen Fenster geöffnet.",
-  "251970aaab9d3e6a": "In neuem Fenster öffnen"
+  "251970aaab9d3e6a": "In neuem Fenster öffnen",
+  "30c0fc7e1f70e5d2": ["ID ", ["id"]],
+  "fb51d827c2b9bcc5": "Some unpriced"
 }

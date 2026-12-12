@@ -12,7 +12,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -49,6 +49,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as CodexUsageHistory from "./CodexUsageHistory.ts";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
@@ -276,7 +277,11 @@ const layerService = (input: {
       ),
     ),
     Layer.provideMerge(ProviderHostLive.layer),
-    Layer.provideMerge(CodexUsageHistory.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Layer.provideMerge(
+      Layer.merge(CodexUsageHistory.layer, ProjectStore.layer).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Layer.provideMerge(
       BackgroundPolicy.layer.pipe(
         Layer.provide(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
@@ -371,6 +376,25 @@ function makeFakeCursor() {
 function cursorSource(summary: { readonly sources: readonly UsageSource[] }) {
   return summary.sources.find((source) => source.fingerprint.provider === "cursor");
 }
+
+const seedProjectSessions = (
+  id: string,
+  title: string,
+  root: string,
+  driver: string,
+  nativeIds: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      VALUES (${id}, ${title}, ${root}, '[]', '2026-08-01', '2026-08-01')`;
+    for (const nativeId of nativeIds) {
+      yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, payload_json)
+        VALUES (${nativeId}, ${id}, ${title}, ${driver}, 'full-access', 'default', '2026-08-01', '2026-08-01', '{}')`;
+      yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json)
+        VALUES (${nativeId}, ${nativeId}, ${driver}, ${driver}, 'idle', '2026-08-01', ${encodeUnknownJsonString({ nativeThreadRef: { driver, nativeId } })})`;
+    }
+  });
 
 const seedCodexHistory = (input: {
   id: string;
@@ -1002,6 +1026,13 @@ describe("UsageService", () => {
           );
         });
         yield* Effect.gen(function* () {
+          yield* seedProjectSessions(
+            "pi-project",
+            "Pi project",
+            dir,
+            "pi",
+            ["parent.jsonl", "fork.jsonl"].map((name) => NodePath.join(dir, name)),
+          );
           const service = yield* UsageService.make;
           const first = yield* service.readSummary(WINDOW);
           const pi = first.buckets.filter((bucket) => bucket.provider === "pi");
@@ -1065,9 +1096,35 @@ describe("UsageService", () => {
               .reduce((total, bucket) => total + bucket.costUsd, 0),
             45,
           );
+          assert.ok(grown.projectTotals?.every((row) => row.projectId === "pi-project"));
+          assert.deepStrictEqual(grown.projects, [
+            { projectId: ProjectId.make("pi-project"), title: "Pi project" },
+          ]);
+          yield* Effect.promise(async () => {
+            for (const name of ["parent.jsonl", "fork.jsonl"]) {
+              const file = NodePath.join(dir, name);
+              await NodeFSP.writeFile(
+                file + ".zst",
+                NodeZlib.zstdCompressSync(await NodeFSP.readFile(file)),
+              );
+              await NodeFSP.unlink(file);
+            }
+          });
+          const archived = yield* service.readSummary(WINDOW);
+          assert.deepStrictEqual(archived.projectTotals, grown.projectTotals);
           yield* service.awaitPersisted;
           const restarted = yield* UsageService.make;
-          assert.deepStrictEqual((yield* restarted.readSummary(WINDOW)).buckets, grown.buckets);
+          const restored = yield* restarted.readSummary(WINDOW);
+          assert.deepStrictEqual(restored.buckets, grown.buckets);
+          assert.deepStrictEqual(restored.projectTotals, grown.projectTotals);
+          // Project-read failures omit the project breakdown while preserving summary totals.
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`ALTER TABLE projection_projects RENAME TO unavailable_projects`;
+          const failingProjects = yield* UsageService.make;
+          const degraded = yield* failingProjects.readSummary(WINDOW);
+          assert.deepStrictEqual(degraded.buckets, grown.buckets);
+          assert.strictEqual(degraded.projectTotals, undefined);
+          assert.strictEqual(degraded.projects, undefined);
         }).pipe(
           Effect.scoped,
           Effect.provide(
@@ -1748,7 +1805,53 @@ describe("UsageService", () => {
           }) + "\n",
         );
       });
-      const service = yield* UsageService.make.pipe(
+      yield* Effect.gen(function* () {
+        yield* seedProjectSessions("grok-project", "Grok project", home, "grok", [
+          "grok-account-session",
+        ]);
+        const service = yield* UsageService.make;
+        const summary = yield* service.readSummary(WINDOW);
+        // claude-work is disabled, so its 7 tokens are neither read nor offered for access.
+        assert.strictEqual(totalOutputTokens(summary), 52);
+        assert.deepStrictEqual(
+          summary.projectTotals
+            ?.filter((row) => row.provider === "grok")
+            .map((row) => [row.projectId, row.totals.outputTokens]),
+          [[ProjectId.make("grok-project"), 13]],
+        );
+        assert.isFalse(
+          summary.sources.some(
+            (source) =>
+              source.fingerprint.resolvedHomePath === NodePath.join(claudeHome, "projects"),
+          ),
+        );
+        assert.deepStrictEqual(summary.accessRequests, []);
+        yield* Effect.promise(() =>
+          NodeFSP.rename(
+            NodePath.join(codexHome, "sessions", "rollout.jsonl"),
+            NodePath.join(codexHome, "sessions", "moved.jsonl"),
+          ),
+        );
+        const moved = yield* service.readSummary(WINDOW);
+        assert.deepStrictEqual(moved.buckets, summary.buckets);
+        yield* Effect.promise(() =>
+          NodeFSP.rm(NodePath.join(codexHome, "sessions"), { recursive: true }),
+        );
+        const removed = yield* service.readSummary(WINDOW);
+        assert.deepStrictEqual(removed.buckets, summary.buckets);
+
+        const sources = summary.sources.filter((source) => source.status === "ok");
+        assert.strictEqual(sources.length, 3);
+        assert.strictEqual(
+          sources.reduce((sum, source) => sum + source.scannedFiles, 0),
+          3,
+        );
+        assert.strictEqual(
+          sources.filter((source) => source.fingerprint.provider === "codex").length,
+          1,
+        );
+      }).pipe(
+        Effect.scoped,
         Effect.provide(
           layerService({
             prefix: "usage-service-accounts-test",
@@ -1791,39 +1894,6 @@ describe("UsageService", () => {
             },
           }),
         ),
-      );
-      const summary = yield* service.readSummary(WINDOW);
-      // claude-work is disabled, so its 7 tokens are neither read nor offered for access.
-      assert.strictEqual(totalOutputTokens(summary), 52);
-      assert.isFalse(
-        summary.sources.some(
-          (source) => source.fingerprint.resolvedHomePath === NodePath.join(claudeHome, "projects"),
-        ),
-      );
-      assert.deepStrictEqual(summary.accessRequests, []);
-      yield* Effect.promise(() =>
-        NodeFSP.rename(
-          NodePath.join(codexHome, "sessions", "rollout.jsonl"),
-          NodePath.join(codexHome, "sessions", "moved.jsonl"),
-        ),
-      );
-      const moved = yield* service.readSummary(WINDOW);
-      assert.deepStrictEqual(moved.buckets, summary.buckets);
-      yield* Effect.promise(() =>
-        NodeFSP.rm(NodePath.join(codexHome, "sessions"), { recursive: true }),
-      );
-      const removed = yield* service.readSummary(WINDOW);
-      assert.deepStrictEqual(removed.buckets, summary.buckets);
-
-      const sources = summary.sources.filter((source) => source.status === "ok");
-      assert.strictEqual(sources.length, 3);
-      assert.strictEqual(
-        sources.reduce((sum, source) => sum + source.scannedFiles, 0),
-        3,
-      );
-      assert.strictEqual(
-        sources.filter((source) => source.fingerprint.provider === "codex").length,
-        1,
       );
     }),
   );
@@ -3198,50 +3268,53 @@ describe("UsageService", () => {
             claudeLine(2, 7).replace("2026-08-01T10:00:00Z", "2026-08-02T12:00:00Z"),
           );
         });
-        const service = yield* UsageService.make.pipe(
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+
+          const wide = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(wide), 12);
+
+          // Append new usage on disk; a maxStaleMs read reuses the fresh scan without walking disk.
+          yield* Effect.promise(() =>
+            NodeFSP.appendFile(
+              transcript,
+              claudeLine(3, 9).replace("2026-08-01T10:00:00Z", "2026-08-02T13:00:00Z"),
+            ),
+          );
+          yield* TestClock.adjust("10 seconds");
+          const cachedWide = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
+          assert.strictEqual(totalOutputTokens(cachedWide), 12);
+          // A reused answer keeps its scan time, so a newer scan of the same directory still wins a merge.
+          assert.strictEqual(cachedWide.readAt, wide.readAt);
+
+          // Narrower window reuses the fresh wide scan's cached files and pre-aggregated rollups.
+          const narrow = yield* service.readSummary({
+            ...WINDOW,
+            sinceDay: UsageDay.make("2026-08-02"),
+            untilDay: UsageDay.make("2026-08-02"),
+            maxStaleMs: 60_000,
+          });
+          assert.strictEqual(totalOutputTokens(narrow), 7);
+          assert.strictEqual(Date.parse(narrow.readAt), Date.parse(wide.readAt));
+
+          // Explicit refresh (no maxStaleMs) scans disk immediately and sees the new record.
+          const refreshed = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(refreshed), 21);
+
+          // Once maxStaleMs expires, stale reuse stops and a fresh scan runs again.
+          yield* Effect.promise(() =>
+            NodeFSP.appendFile(
+              transcript,
+              claudeLine(4, 4).replace("2026-08-01T10:00:00Z", "2026-08-02T14:00:00Z"),
+            ),
+          );
+          yield* TestClock.adjust("65 seconds");
+          const expired = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
+          assert.strictEqual(totalOutputTokens(expired), 25);
+        }).pipe(
+          Effect.scoped,
           Effect.provide(layerService({ prefix: "usage-service-max-stale", home, settings })),
         );
-
-        const wide = yield* service.readSummary(WINDOW);
-        assert.strictEqual(totalOutputTokens(wide), 12);
-
-        // Append new usage on disk; a maxStaleMs read reuses the fresh scan without walking disk.
-        yield* Effect.promise(() =>
-          NodeFSP.appendFile(
-            transcript,
-            claudeLine(3, 9).replace("2026-08-01T10:00:00Z", "2026-08-02T13:00:00Z"),
-          ),
-        );
-        yield* TestClock.adjust("10 seconds");
-        const cachedWide = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
-        assert.strictEqual(totalOutputTokens(cachedWide), 12);
-        // A reused answer keeps its scan time, so a newer scan of the same directory still wins a merge.
-        assert.strictEqual(cachedWide.readAt, wide.readAt);
-
-        // Narrower window reuses the fresh wide scan's cached files and pre-aggregated rollups.
-        const narrow = yield* service.readSummary({
-          ...WINDOW,
-          sinceDay: UsageDay.make("2026-08-02"),
-          untilDay: UsageDay.make("2026-08-02"),
-          maxStaleMs: 60_000,
-        });
-        assert.strictEqual(totalOutputTokens(narrow), 7);
-        assert.strictEqual(Date.parse(narrow.readAt), Date.parse(wide.readAt));
-
-        // Explicit refresh (no maxStaleMs) scans disk immediately and sees the new record.
-        const refreshed = yield* service.readSummary(WINDOW);
-        assert.strictEqual(totalOutputTokens(refreshed), 21);
-
-        // Once maxStaleMs expires, stale reuse stops and a fresh scan runs again.
-        yield* Effect.promise(() =>
-          NodeFSP.appendFile(
-            transcript,
-            claudeLine(4, 4).replace("2026-08-01T10:00:00Z", "2026-08-02T14:00:00Z"),
-          ),
-        );
-        yield* TestClock.adjust("65 seconds");
-        const expired = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
-        assert.strictEqual(totalOutputTokens(expired), 25);
       }),
   );
 
@@ -3424,7 +3497,54 @@ describe("UsageService", () => {
             "model-b": { inputCostPerMillionTokens: 1, outputCostPerMillionTokens: 2 },
           },
         };
-        const service = yield* UsageService.make.pipe(
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+
+          const full = yield* service.readSummary(WINDOW);
+          const filtered = yield* service.readSummary({
+            ...WINDOW,
+            modelFilter: { exclude: [{ model: "model-b" }] },
+          });
+          // Re-reading exercises the cached PreAggregatedFileRollup path on isolated files.
+          const secondFull = yield* service.readSummary(WINDOW);
+          assert.deepStrictEqual(secondFull.buckets, full.buckets);
+          assert.deepStrictEqual(secondFull.projectTotals, full.projectTotals);
+          assert.deepStrictEqual(
+            secondFull.sources.map((s) => [
+              s.scannedFiles,
+              s.skippedFiles,
+              s.malformedRecords,
+              s.distinctSessions,
+            ]),
+            full.sources.map((s) => [
+              s.scannedFiles,
+              s.skippedFiles,
+              s.malformedRecords,
+              s.distinctSessions,
+            ]),
+          );
+          // Cross-file duplicate msg-1 merged max(5, 8) = 8; total = 8 + 3 + 11 + 4 + 2 = 28.
+          assert.strictEqual(totalOutputTokens(full), 28);
+          // model-a: 30 in * $2/1M + 21 out * $4/1M = 0.000144; model-b: 20 in * $1/1M + 7 out * $2/1M = 0.000034.
+          assert.closeTo(
+            full.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
+            0.000178,
+            1e-12,
+          );
+          assert.strictEqual(
+            full.sources.find((source) => source.fingerprint.provider === "claude")
+              ?.distinctSessions,
+            1,
+          );
+          // Filtered excludes model-b (3 + 4 = 7), keeping 8 + 11 + 2 = 21 and cost 0.000144.
+          assert.strictEqual(totalOutputTokens(filtered), 21);
+          assert.closeTo(
+            filtered.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
+            0.000144,
+            1e-12,
+          );
+        }).pipe(
+          Effect.scoped,
           Effect.provide(
             layerService({
               prefix: "usage-service-rollup-equivalence",
@@ -3432,48 +3552,6 @@ describe("UsageService", () => {
               settings: configuredSettings,
             }),
           ),
-        );
-
-        const full = yield* service.readSummary(WINDOW);
-        const filtered = yield* service.readSummary({
-          ...WINDOW,
-          modelFilter: { exclude: [{ model: "model-b" }] },
-        });
-        // Re-reading exercises the cached PreAggregatedFileRollup path on isolated files.
-        const secondFull = yield* service.readSummary(WINDOW);
-        assert.deepStrictEqual(secondFull.buckets, full.buckets);
-        assert.deepStrictEqual(
-          secondFull.sources.map((s) => [
-            s.scannedFiles,
-            s.skippedFiles,
-            s.malformedRecords,
-            s.distinctSessions,
-          ]),
-          full.sources.map((s) => [
-            s.scannedFiles,
-            s.skippedFiles,
-            s.malformedRecords,
-            s.distinctSessions,
-          ]),
-        );
-        // Cross-file duplicate msg-1 merged max(5, 8) = 8; total = 8 + 3 + 11 + 4 + 2 = 28.
-        assert.strictEqual(totalOutputTokens(full), 28);
-        // model-a: 30 in * $2/1M + 21 out * $4/1M = 0.000144; model-b: 20 in * $1/1M + 7 out * $2/1M = 0.000034.
-        assert.closeTo(
-          full.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
-          0.000178,
-          1e-12,
-        );
-        assert.strictEqual(
-          full.sources.find((source) => source.fingerprint.provider === "claude")?.distinctSessions,
-          1,
-        );
-        // Filtered excludes model-b (3 + 4 = 7), keeping 8 + 11 + 2 = 21 and cost 0.000144.
-        assert.strictEqual(totalOutputTokens(filtered), 21);
-        assert.closeTo(
-          filtered.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
-          0.000144,
-          1e-12,
         );
       }),
   );
@@ -3552,7 +3630,10 @@ describe("UsageService", () => {
           assert.notInclude(persistedText, cursorSecret);
           assert.notInclude(persistedText, mcpSecret);
           assert.notInclude(persistedText, "--no-mcp");
-          assert.include(persistedText, piSessionDir);
+          const { entries } = decodeUnknownJsonString(persistedText) as {
+            entries: Array<{ key: string }>;
+          };
+          assert.include(entries[0]!.key, yield* encodeUnknownJson(piSessionDir));
           assert.include(persistedText, "sha256:");
 
           // Restart serves provisional directly from usage-summary-cache-v1.json with refreshing: true.
@@ -3630,7 +3711,36 @@ describe("UsageService", () => {
             },
           },
         };
-        const service = yield* UsageService.make.pipe(
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+
+          const initial = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(initial), 16);
+
+          // Append a new Claude record and advance 10s:
+          // - maxStaleMs: 60_000 reuses the fresh scan for the wide summary (still includes both providers!)
+          // - maxStaleMs: 1_000 is stricter than 10s and MUST NOT coalesce with the 60_000 scan.
+          yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 9)));
+          yield* TestClock.adjust("10 seconds");
+          const [relaxed, strict] = yield* Effect.all(
+            [
+              service.readSummary({ ...WINDOW, maxStaleMs: 60_000 }),
+              service.readSummary({ ...WINDOW, maxStaleMs: 1_000 }),
+            ],
+            { concurrency: "unbounded" },
+          );
+          assert.strictEqual(totalOutputTokens(relaxed), 16);
+          assert.strictEqual(totalOutputTokens(strict), 25);
+          assert.isTrue(
+            strict.buckets.some((bucket) => bucket.provider === "claude"),
+            "Claude usage must remain present when sharing a directory with Pi",
+          );
+          assert.isTrue(
+            strict.buckets.some((bucket) => bucket.provider === "pi"),
+            "Pi usage must remain present when sharing a directory with Claude",
+          );
+        }).pipe(
+          Effect.scoped,
           Effect.provide(
             layerService({
               prefix: "usage-service-max-stale-shared-dir",
@@ -3639,31 +3749,66 @@ describe("UsageService", () => {
             }),
           ),
         );
+      }),
+  );
 
-        const initial = yield* service.readSummary(WINDOW);
-        assert.strictEqual(totalOutputTokens(initial), 16);
+  it.effect(
+    "preserves project attribution across cached daily rollups, mixed-session files, and attribution recovery",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
+        const { transcript, settings, home } = yield* setup;
+        const mixedFile = NodePath.join(NodePath.dirname(transcript), "mixed.jsonl");
+        const claudeRecord = (id: number, output: number, sessionId: string) =>
+          JSON.stringify({
+            type: "assistant",
+            timestamp: "2026-08-01T10:00:00Z",
+            sessionId,
+            requestId: `req-${id}`,
+            message: {
+              id: `msg-${id}`,
+              model: "claude-fable-5",
+              usage: { input_tokens: 10, output_tokens: output },
+            },
+          }) + "\n";
+        yield* Effect.promise(async () => {
+          await NodeFSP.writeFile(transcript, claudeRecord(1, 5, "sess-alpha"));
+          await NodeFSP.writeFile(
+            mixedFile,
+            claudeRecord(2, 7, "sess-alpha") + claudeRecord(3, 11, "sess-beta"),
+          );
+        });
+        yield* Effect.gen(function* () {
+          yield* seedProjectSessions("p-alpha", "Alpha", "/work/alpha", "claudeAgent", [
+            "sess-alpha",
+          ]);
+          yield* seedProjectSessions("p-beta", "Beta", "/work/beta", "claudeAgent", ["sess-beta"]);
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`ALTER TABLE projection_projects RENAME TO unavailable_projects`;
+          const service = yield* UsageService.make;
+          // Degraded scan (project read failed) omits projectTotals and must not poison summaryCache.
+          const degraded = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(degraded), 23);
+          assert.strictEqual(degraded.projectTotals, undefined);
 
-        // Append a new Claude record and advance 10s:
-        // - maxStaleMs: 60_000 reuses the fresh scan for the wide summary (still includes both providers!)
-        // - maxStaleMs: 1_000 is stricter than 10s and MUST NOT coalesce with the 60_000 scan.
-        yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 9)));
-        yield* TestClock.adjust("10 seconds");
-        const [relaxed, strict] = yield* Effect.all(
-          [
-            service.readSummary({ ...WINDOW, maxStaleMs: 60_000 }),
-            service.readSummary({ ...WINDOW, maxStaleMs: 1_000 }),
-          ],
-          { concurrency: "unbounded" },
-        );
-        assert.strictEqual(totalOutputTokens(relaxed), 16);
-        assert.strictEqual(totalOutputTokens(strict), 25);
-        assert.isTrue(
-          strict.buckets.some((bucket) => bucket.provider === "claude"),
-          "Claude usage must remain present when sharing a directory with Pi",
-        );
-        assert.isTrue(
-          strict.buckets.some((bucket) => bucket.provider === "pi"),
-          "Pi usage must remain present when sharing a directory with Claude",
+          yield* sql`ALTER TABLE unavailable_projects RENAME TO projection_projects`;
+          // Cached rollup path (isolated single-session file) + fallback (mixed-session file).
+          const recovered = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
+          const byProject = new Map(
+            (recovered.projectTotals ?? []).map((row) => [
+              row.projectId ?? "none",
+              row.totals.outputTokens,
+            ]),
+          );
+          assert.strictEqual(byProject.get(ProjectId.make("p-alpha")), 12);
+          assert.strictEqual(byProject.get(ProjectId.make("p-beta")), 11);
+          // Re-reading under maxStaleMs now hits summaryCache with project attribution intact.
+          const cached = yield* service.readSummary({ ...WINDOW, maxStaleMs: 60_000 });
+          assert.deepStrictEqual(cached.projectTotals, recovered.projectTotals);
+          assert.deepStrictEqual(cached.projects, recovered.projects);
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(layerService({ prefix: "usage-service-rollup-projects", home, settings })),
         );
       }),
   );

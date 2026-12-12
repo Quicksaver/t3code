@@ -7339,5 +7339,12 @@
   "7411bdeb7cecff5d": ["退出 ", ["environment"], " 上的其他所有客户端？"],
   "a3ba97233cdeb61c": ["退出 ", ["count"], " 个环境上的其他所有客户端？"],
   "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"],
-  "f6045ecabff04236": ["无法在 ", ["environment"], " 上运行 ", ["name"]]
+  "f6045ecabff04236": ["无法在 ", ["environment"], " 上运行 ", ["name"]],
+  "0f80253bfc75844a": "Breakdown",
+  "30c0fc7e1f70e5d2": ["ID ", ["id"]],
+  "b610a6012d85d224": "Some unpriced",
+  "fa9f7f538b97854d": ["占 token 的 ", ["share"], " · 无已知费率"],
+  "537e46319d96bb6d": ["占 token 的 ", ["share"], " · ", ["cost"]],
+  "cf2ff8847f78cd79": ["无已知费率 · ", ["tokens"], " token"],
+  "a9f93d88f46da966": ["占费用的 ", ["share"], " · ", ["tokens"], " token"]
 }

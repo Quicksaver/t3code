@@ -1,7 +1,9 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   defaultInstanceIdForDriver,
+  ProviderDriverKind,
   ProviderInstanceId,
   type ProviderInstanceConfig,
 } from "@t3tools/contracts/providerInstance";
@@ -12,6 +14,7 @@ import {
 } from "@t3tools/contracts/settings";
 import {
   type UsageAccessRequest,
+  type UsageProject,
   type UsageProviderKind,
   type UsageSource,
   type UsagePricing,
@@ -89,6 +92,8 @@ import {
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { projectsBySession, sessionKey } from "./UsageProjectAttribution.ts";
 
 const LITELLM_RATES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -120,6 +125,16 @@ const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
 const scanReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "scan" ? [{ driver, reader: driver.usage }] : [],
 );
+
+// Provider threads key native sessions by driver kind (claudeAgent), not usage provider (claude).
+const driverKindByProvider = new Map<UsageProviderKind, ProviderDriverKind>(
+  BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
+    driver.usage === undefined ? [] : [[driver.usage.provider, driver.driverKind] as const],
+  ),
+);
+
+// The retired Grok ACP driver still owns its saved transcript sessions.
+driverKindByProvider.set("grok", ProviderDriverKind.make("grok"));
 
 const providerRateModels = new Map(
   BUILT_IN_USAGE_DRIVERS.flatMap(({ usage }) =>
@@ -236,6 +251,8 @@ interface FileMeta {
   readonly hasUnresolvedTier: boolean;
   readonly models: readonly { readonly model: string; readonly rateModel?: string }[];
   readonly sessionIds: readonly string[];
+  readonly hasEmptySessionId: boolean;
+  readonly hasMixedProvider: boolean;
   isolatedAtCollisionVersion: number;
   isolated: boolean;
 }
@@ -250,6 +267,8 @@ function getFileMeta(entry: CachedFile): FileMeta {
   let hasUnresolvedTier = false;
   let allHaveDedupeKey = true;
   let hasInternalDuplicateKey = false;
+  let hasEmptySessionId = false;
+  let hasMixedProvider = false;
   const dedupeKeys = new Set<string>();
   const sessionIds = new Set<string>();
   const modelSeen = new Set<string>();
@@ -258,6 +277,7 @@ function getFileMeta(entry: CachedFile): FileMeta {
     for (const record of records) {
       if (record.timestampMs < minTimestampMs) minTimestampMs = record.timestampMs;
       if (record.timestampMs > maxTimestampMs) maxTimestampMs = record.timestampMs;
+      if (record.provider !== entry.provider) hasMixedProvider = true;
       if (record.dedupeKey !== null) {
         if (dedupeKeys.has(record.dedupeKey)) hasInternalDuplicateKey = true;
         else dedupeKeys.add(record.dedupeKey);
@@ -266,6 +286,7 @@ function getFileMeta(entry: CachedFile): FileMeta {
       }
       if (record.unresolvedServiceTierTurnId !== undefined) hasUnresolvedTier = true;
       if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
+      else hasEmptySessionId = true;
       const modelKey =
         record.rateModel === undefined ? record.model : `${record.model}\0${record.rateModel}`;
       if (!modelSeen.has(modelKey)) {
@@ -291,6 +312,8 @@ function getFileMeta(entry: CachedFile): FileMeta {
     hasUnresolvedTier,
     models,
     sessionIds: [...sessionIds],
+    hasEmptySessionId,
+    hasMixedProvider,
     isolatedAtCollisionVersion: -1,
     isolated: false,
   };
@@ -372,6 +395,7 @@ export const make = Effect.gen(function* () {
     });
   const hostname = yield* HostProcess.Hostname;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
 
   const fileCache: ScanCache = new Map();
   let fileCacheVersion = 0;
@@ -1914,7 +1938,11 @@ export const make = Effect.gen(function* () {
     if (provisional && input.resolution !== "hour" && !scanCacheLoaded) {
       yield* ensurePersistedSummariesLoaded;
       const saved = persistedSummaries.get(persistedSummaryKey(input, settings))?.summary;
-      if (saved !== undefined && persistedFingerprint !== undefined) {
+      if (
+        saved !== undefined &&
+        saved.projectTotals !== undefined &&
+        persistedFingerprint !== undefined
+      ) {
         if (persistedFingerprint === (yield* summaryFingerprint)) {
           const countedSources = new Set<string>();
           for (const bucket of saved.buckets) {
@@ -2042,10 +2070,48 @@ export const make = Effect.gen(function* () {
         skipsPricing,
       };
     });
-    const [{ scannedDirs, effectiveScannedAtMs, fromMemory, skipsPricing }] = yield* Effect.all(
-      [collect, provisional ? Effect.void : ensureRates(false)],
-      { concurrency: 2 },
-    );
+    const [{ scannedDirs, effectiveScannedAtMs, fromMemory, skipsPricing }, , sessionProjects] =
+      yield* Effect.all(
+        [
+          collect,
+          provisional ? Effect.void : ensureRates(false),
+          // Without projects the summary omits its breakdown; totals never depend on it.
+          projectStore.listProviderSessionProjects().pipe(
+            Effect.flatMap((rows) =>
+              Effect.gen(function* () {
+                // Pi stores file paths as IDs and the transcript scan uses real source paths.
+                const directories = new Set(
+                  rows
+                    .filter((row) => row.driver === "pi" && path.isAbsolute(row.nativeId))
+                    .map((row) => path.dirname(row.nativeId)),
+                );
+                const realDirectories = new Map(
+                  yield* Effect.forEach(
+                    directories,
+                    (directory) =>
+                      fileSystem.realPath(directory).pipe(
+                        Effect.orElseSucceed(() => directory),
+                        Effect.map((realDirectory) => [directory, realDirectory] as const),
+                      ),
+                    { concurrency: 8 },
+                  ),
+                );
+                return projectsBySession(
+                  rows.map((row) => {
+                    if (row.driver !== "pi") return row;
+                    const directory = realDirectories.get(path.dirname(row.nativeId));
+                    return directory === undefined
+                      ? row
+                      : { ...row, nativeId: path.join(directory, path.basename(row.nativeId)) };
+                  }),
+                );
+              }),
+            ),
+            Effect.catch((error) => Effect.logWarning(error.message).pipe(Effect.as(null))),
+          ),
+        ],
+        { concurrency: 3 },
+      );
 
     const priceOverrides = createOverrideRateTable(settings.usagePriceOverrides);
     const modelAliases = resolveModelAliases(settings.usageModelAliases);
@@ -2223,6 +2289,25 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
+    const attributeSessionProject =
+      sessionProjects === null
+        ? undefined
+        : (
+            provider: UsageProviderKind,
+            sessionId: string,
+            transcriptPath?: string,
+          ): ProjectId | null => {
+            const driverKind = driverKindByProvider.get(provider);
+            // Pi binds threads to the session file, rather than the header's display id.
+            const nativeId =
+              provider === "pi" ? transcriptPath?.replace(/\.jsonl\.zst$/, ".jsonl") : sessionId;
+            const project =
+              driverKind === undefined || nativeId === undefined || nativeId.length === 0
+                ? undefined
+                : sessionProjects.get(sessionKey(driverKind, nativeId));
+            return project === undefined ? null : project.projectId;
+          };
+
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -2234,6 +2319,12 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: rateModelResolver,
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      ...(attributeSessionProject === undefined
+        ? {}
+        : {
+            attributeProject: (record: UsageRecord, transcriptPath?: string) =>
+              attributeSessionProject(record.provider, record.sessionId, transcriptPath),
+          }),
     });
 
     let resolvedAny = false;
@@ -2366,6 +2457,28 @@ export const make = Effect.gen(function* () {
       return rollup;
     };
 
+    const resolveRollupProjectId = (
+      cached: CachedFile,
+      filePath: string,
+    ):
+      | { readonly eligible: true; readonly projectId: ProjectId | null }
+      | { readonly eligible: false } => {
+      if (attributeSessionProject === undefined) return { eligible: true, projectId: null };
+      const meta = getFileMeta(cached);
+      if (meta.hasMixedProvider) return { eligible: false };
+      if (cached.provider === "pi") {
+        return { eligible: true, projectId: attributeSessionProject("pi", "", filePath) };
+      }
+      if (meta.sessionIds.length === 0) return { eligible: true, projectId: null };
+      let resolved: ProjectId | null | undefined = meta.hasEmptySessionId ? null : undefined;
+      for (const sid of meta.sessionIds) {
+        const projectId = attributeSessionProject(cached.provider, sid, filePath);
+        if (resolved === undefined) resolved = projectId;
+        else if (resolved !== projectId) return { eligible: false };
+      }
+      return { eligible: true, projectId: resolved ?? null };
+    };
+
     for (const [
       index,
       {
@@ -2390,7 +2503,7 @@ export const make = Effect.gen(function* () {
 
       for (const file of filesByDir[index] ?? []) {
         const cached = activeCachedFiles.get(file);
-        const canUseRollup =
+        const rollupProject =
           isDaily &&
           cached !== undefined &&
           isIsolatedCachedFile(cached) &&
@@ -2400,9 +2513,11 @@ export const make = Effect.gen(function* () {
           !(
             sharedSessionProviders.has(provider) &&
             getFileMeta(cached).sessionIds.some((id) => crossFileSessions.has(id))
-          );
+          )
+            ? resolveRollupProjectId(cached, file.path)
+            : null;
 
-        if (canUseRollup) {
+        if (rollupProject !== null && rollupProject.eligible && cached !== undefined) {
           const rollup = getOrBuildRollup(cached);
           const malformedInWindow = file.preFiltered
             ? file.malformedRecords.length
@@ -2420,7 +2535,7 @@ export const make = Effect.gen(function* () {
           }
           scannedFiles += 1;
           for (const bucket of rollup.buckets) {
-            if (aggregator.addPreAggregated(bucket, dir)) {
+            if (aggregator.addPreAggregated(bucket, dir, rollupProject.projectId)) {
               counted = true;
               for (const sessionId of bucket.sessionIds) sessionIds.add(sessionId);
             }
@@ -2466,7 +2581,7 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, dir, file.path)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
@@ -2547,6 +2662,25 @@ export const make = Effect.gen(function* () {
       );
 
     const aggregated = aggregator.finish();
+    const projectsById = new Map<ProjectId, UsageProject>();
+    if (sessionProjects !== null) {
+      for (const project of sessionProjects.values()) {
+        projectsById.set(project.projectId, project);
+      }
+    }
+    const summaryProjects =
+      aggregated.projectTotals === undefined
+        ? undefined
+        : [
+            ...new Set(
+              aggregated.projectTotals.flatMap((row) =>
+                row.projectId === undefined ? [] : [row.projectId],
+              ),
+            ),
+          ].flatMap((projectId) => {
+            const project = projectsById.get(projectId);
+            return project === undefined ? [] : [project];
+          });
     // Reused scans keep their scan time: clients let the newest read win when two servers share a directory.
     const readAt =
       effectiveScannedAtMs < startedAtMs
@@ -2569,6 +2703,9 @@ export const make = Effect.gen(function* () {
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      ...(aggregated.projectTotals === undefined || summaryProjects === undefined
+        ? {}
+        : { projectTotals: aggregated.projectTotals, projects: summaryProjects }),
       accessRequests: pendingAccessRequests,
       revision,
     } satisfies UsageSummary;
@@ -2577,6 +2714,7 @@ export const make = Effect.gen(function* () {
       !fromMemory &&
       !pricingSkipped &&
       !staleFileSnapshot &&
+      sessionProjects !== null &&
       scanFileCacheVersion === fileCacheVersion &&
       pendingAccessRequests.length === 0 &&
       !sources.some(
