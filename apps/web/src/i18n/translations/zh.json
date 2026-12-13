@@ -7252,6 +7252,7 @@
   "09c559484f1464e3": ["稍后处理（", ["count"], "）"],
   "bc5ec5a92e253965": "自定义…",
   "0dd9c50df357f591": ["标为未读（", ["count"], "）"],
+  "9880288bddc83b5a": ["Archive (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["删除（", ["count"], "）"],
   "0deb66c028bd202e": [
     [
@@ -7283,8 +7284,25 @@
   "d496164500ab1b6d": "路径不可用",
   "aed3c03f29d8a756": "此会话没有可复制的工作区路径。",
   "4bc62b1c19ddcfc8": ["归档会话“", ["title"], "”？"],
+  "078c261991e9dfd1": "Archive this thread?",
   "0b4cbe90b5ec4cd8": "会话已归档，但页面跳转失败",
   "bce781677dec6069": "归档会话失败",
+  "8d8b0e129dd2f920": "Failed to archive threads",
+  "7ff41f0d1e24bc75": "No threads archived",
+  "c42ae839ab908f8a": "Some threads were not archived",
+  "491001e4abfc4048": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 thread was no longer eligible for this archive action and was skipped.",
+        "other": [
+          ["count"],
+          " threads were no longer eligible for this archive action and were skipped."
+        ]
+      }
+    ]
+  ],
   "5e26a7ec14a66804": ["删除会话“", ["title"], "”？"],
   "58be89b53188dea6": "这将永久清除此会话的对话历史。",
   "2713f967f437f01d": "删除会话失败",
@@ -7921,6 +7939,18 @@
   "8f769eaef1b7d7e8": "从不",
   "53f81ff92ff07943": "会话 ID",
   "875235e18aff9e7e": "归档会话",
+  "e9b0beaa5391b8f5": "Archiving settled threads",
+  "d6c254a4951cc43b": "Archive all settled threads",
+  "48d19a4ed24d6a2f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread"],
+        "other": ["Archive all ", ["count"], " settled threads"]
+      }
+    ]
+  ],
   "22cdd22bba830acc": "删除",
   "6ac6617c5cc58099": "标题生成失败。",
   "9c3335ce1b33fac4": "重新生成会话标题失败",
@@ -8003,6 +8033,7 @@
   "95f022c48452dc26": "未知的 IndexedDB 移除错误",
   "209af684ae725118": "未知的 IndexedDB 游标错误",
   "3d972ff4e82a7a4a": "此系统环境下无法使用桌面安全存储。",
+  "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
   "fc37d0dc21caa8aa": [
     "已搞定 ",
     [
@@ -8145,6 +8176,28 @@
   "b17960a16cc445b4": "保存失败，请重新连接后再保存。",
   "80d6f348b2263cd0": "部分环境已保存设置",
   "e75521c17d51ef09": ["已在 ", ["environments"], " 上保存。"],
+  "46a914adba51f728": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive ", ["count"], " thread?"],
+        "other": ["Archive ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "e646266611a7113a": "No settled threads to archive",
+  "2e1e5ee73c3dab69": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread?"],
+        "other": ["Archive all ", ["count"], " settled threads?"]
+      }
+    ]
+  ],
+  "2df8c4e75f91c3f8": "Could not archive settled threads",
   "5ddd22b70b76ed3e": "在侧边面板中打开",
   "8d739f39efade9eb": ["无法复制。请改为输入 ", ["command"], "。"],
   "5d3ec9d6b326fe06": "无法开始问题排查",
@@ -8168,6 +8221,7 @@
   "d76787f796274a3c": ["取消置顶会话“", ["title"], "”？"],
   "6695b76e97426e7a": "这会将会话移出置顶区域。",
   "705d2c620bd5c963": "会话已删除，但跳转失败",
+  "e86398c33c2a0ef7": "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
   "e7948a6f2bea1555": "无法撤销归档",
   "2031547d8a200722": "此对话已移出归档。",
   "99a1e8b0fadf39c2": "此会话是唯一关联到该工作树的会话：",
@@ -8426,6 +8480,7 @@
   "ee22957b5fbb641a": "此连接无法搜索主机文件。",
   "41641060bcd240e1": ["搜索最多 ", ["count"], " 个字符。"],
   "78d84dfb70888176": "环境请求失败。",
+  "ed9438d1bb177c7a": "Could not load all settled threads. No threads were archived. Try again.",
   "aaef714545c093db": "正在初始化仓库",
   "19002185afc9bed1": "正在发布仓库",
   "a77f3a8c8a54e566": "正在准备 PR 会话",
@@ -20263,6 +20318,7 @@
   "4851fe12e61ec84b": "忽略已唤醒通知",
   "4fca00950ff1db87": "正在重新生成标题",
   "467c8192b9726ba6": "恢复会话",
+  "4352575655c0f280": "Archive all",
   "9e8470dfcf1004d6": "搞定",
   "a50ebf873ed7e8af": [
     [

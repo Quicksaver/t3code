@@ -29,6 +29,7 @@ import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
   workingDurationShownMs,
+  threadRuntimeCanArchive,
 } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
@@ -125,6 +126,10 @@ import {
   useSidebarRowSubscriptionLease,
   setFileDragActive,
 } from "../Sidebar.logic";
+import {
+  SIDEBAR_LIFECYCLE_BUTTON_SURFACE_CLASS_NAME,
+  SidebarSettledLifecycleControls,
+} from "../SidebarArchiveControls";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
   ThreadLinkedIssueBadgeControl,
@@ -187,6 +192,11 @@ export type SidebarProviderEntry = Pick<
   | "acpRegistryIconUrl"
   | "models"
 >;
+const SIDEBAR_ROW_LIFECYCLE_BUTTON_CLASS_NAME = cn(
+  "-mr-1 inline-flex h-full items-center gap-1 px-1.5 text-xs",
+  SIDEBAR_LIFECYCLE_BUTTON_SURFACE_CLASS_NAME,
+);
+
 function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: MessageResolver) {
   const parts = formatRelativeTime(timestamp, nowMs, resolve);
   if (parts === null) return "";
@@ -946,6 +956,7 @@ type SidebarThreadRowProps = {
     event: PointerEvent,
   ) => void;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
+  onArchive: (threadRef: ScopedThreadRef) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
@@ -1024,6 +1035,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const messages = useMessages();
   const {
     isRenaming,
+    onArchive,
     onCancelRename,
     onCommitRename,
     onContextMenu,
@@ -1052,6 +1064,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     thread.environmentId,
     AuthOrchestrationOperateScope,
   );
+  const canUnsettle = props.settlementSupported && canTriageThread;
   const pendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1255,6 +1268,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.stopPropagation();
     onUnpin(threadRef);
   };
+  const handleArchiveClick = () => onArchive(threadRef);
   const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
     onSnooze(threadRef, preset);
   };
@@ -1897,7 +1911,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     const hoverControlRenders =
       variantAction === "unsnooze"
         ? props.snoozeSupported
-        : props.settlementSupported || (variantAction !== "unsettle" && showSnoozeButton);
+        : variantAction === "unsettle"
+          ? canUnsettle || canOperateThread
+          : props.settlementSupported || showSnoozeButton;
     return (
       <li
         data-thread-item={threadKey}
@@ -2024,8 +2040,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : (
               <span
                 className={cn(
-                  "relative ml-auto flex h-6 shrink-0 items-center justify-end",
-                  !outline && "min-w-8",
+                  "group/sidebar-slim-status-slot relative ml-auto flex h-6 shrink-0 items-center justify-end",
+                  !outline &&
+                    (variantAction === "unsettle" && canUnsettle && canOperateThread
+                      ? "min-w-14"
+                      : "min-w-8"),
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2033,7 +2052,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 <span
                   className={cn(
                     "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
-                    hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
+                    hoverControlRenders &&
+                      "group-has-[:focus-visible]/sidebar-slim-status-slot:opacity-0 group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     hoverControlRenders &&
@@ -2091,28 +2111,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <AlarmClockOffIcon className="mb-px size-3" />
                   </button>
                 ) : variantAction === "unsettle" ? (
-                  <SharedTooltipTrigger
-                    side="right"
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt`Un-settle thread`}
-                        onClick={handleUnsettleClick}
-                        onPointerDown={handleActionPointerDown}
-                        className={cn(
-                          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                          controlsTakeRoom,
-                        )}
-                      />
-                    }
-                    label={
-                      <>
-                        <T>Un-settle thread</T>
-                      </>
-                    }
-                  >
-                    <Undo2Icon className="mb-px size-3.5" />
-                  </SharedTooltipTrigger>
+                  <SidebarSettledLifecycleControls
+                    canUnsettle={canUnsettle}
+                    archiveDisabled={!threadRuntimeCanArchive(thread.runtime)}
+                    takeRoom={outline}
+                    onUnsettle={handleUnsettleClick}
+                    onUnsettlePointerDown={handleActionPointerDown}
+                    onArchive={canOperateThread ? handleArchiveClick : undefined}
+                  />
                 ) : (
                   <span
                     className={cn(
@@ -2315,7 +2321,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                             aria-label={gt`Settle thread`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
-                            className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                            className={SIDEBAR_ROW_LIFECYCLE_BUTTON_CLASS_NAME}
                           />
                         }
                         label={

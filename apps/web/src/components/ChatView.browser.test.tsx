@@ -1183,6 +1183,12 @@ it("a sent message keeps its prompt in the saved draft until its file finishes u
   expect(readComposerDraftPrompt(threadRef)).toContain("Summarise the slowest steps");
 });
 
+// Initial list hydration can move the row. Exercise a deliberate click after the sidebar shift guard expires.
+function afterSidebarLayout() {
+  const now = performance.now.bind(performance);
+  return vi.spyOn(performance, "now").mockImplementation(() => now() + 500);
+}
+
 // regression: #57058 clicking the open thread's sidebar row again left focus on the row
 it("clicking the open thread's sidebar row again keeps the composer ready to type", async () => {
   await page.viewport(1400, 900);
@@ -1213,6 +1219,7 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
   );
   await expect.element(betaRow).toBeVisible();
 
+  using _clock = afterSidebarLayout();
   await userEvent.click(betaRow);
   await vi.waitFor(() => expect(router.state.location.pathname).toContain(beta.id));
   const editor = page.getByTestId("composer-editor");
@@ -1252,6 +1259,7 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toHaveFocus();
 
+  using _clock = afterSidebarLayout();
   await userEvent.click(betaRow);
   await expect.element(editor).toHaveFocus();
   const focusedKeys: string[] = [];

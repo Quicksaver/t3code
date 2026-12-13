@@ -7973,6 +7973,7 @@
   "09c559484f1464e3": ["Zurückstellen (", ["count"], ")"],
   "bc5ec5a92e253965": "Benutzerdefiniert…",
   "0dd9c50df357f591": ["Als ungelesen markieren (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archive (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Löschen (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -8006,8 +8007,25 @@
   "d496164500ab1b6d": "Pfad nicht verfügbar",
   "aed3c03f29d8a756": "Dieser Thread hat keinen Arbeitsbereichspfad zum Kopieren.",
   "4bc62b1c19ddcfc8": ["Thread „", ["title"], "“ archivieren?"],
+  "078c261991e9dfd1": "Archive this thread?",
   "0b4cbe90b5ec4cd8": "Thread archiviert, aber die Navigation ist fehlgeschlagen",
   "bce781677dec6069": "Thread konnte nicht archiviert werden",
+  "8d8b0e129dd2f920": "Failed to archive threads",
+  "7ff41f0d1e24bc75": "No threads archived",
+  "c42ae839ab908f8a": "Some threads were not archived",
+  "491001e4abfc4048": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 thread was no longer eligible for this archive action and was skipped.",
+        "other": [
+          ["count"],
+          " threads were no longer eligible for this archive action and were skipped."
+        ]
+      }
+    ]
+  ],
   "5e26a7ec14a66804": ["Thread „", ["title"], "“ löschen?"],
   "58be89b53188dea6": "Dadurch wird der Gesprächsverlauf dieses Threads dauerhaft gelöscht.",
   "2713f967f437f01d": "Thread konnte nicht gelöscht werden",
@@ -8737,6 +8755,18 @@
   "8f769eaef1b7d7e8": "Nie",
   "53f81ff92ff07943": "Thread-ID",
   "875235e18aff9e7e": "Thread archivieren",
+  "e9b0beaa5391b8f5": "Archiving settled threads",
+  "d6c254a4951cc43b": "Archive all settled threads",
+  "48d19a4ed24d6a2f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread"],
+        "other": ["Archive all ", ["count"], " settled threads"]
+      }
+    ]
+  ],
   "22cdd22bba830acc": "Löschen",
   "6ac6617c5cc58099": "Titelerzeugung fehlgeschlagen.",
   "9c3335ce1b33fac4": "Thread-Titel konnte nicht neu erzeugt werden",
@@ -8842,6 +8872,7 @@
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
   "3d972ff4e82a7a4a": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
+  "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9013,6 +9044,28 @@
   "b17960a16cc445b4": "Das Speichern ist fehlgeschlagen. Verbinde dich neu und speichere erneut.",
   "80d6f348b2263cd0": "Einstellung in einigen Umgebungen gespeichert",
   "e75521c17d51ef09": ["Gespeichert auf ", ["environments"], "."],
+  "46a914adba51f728": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive ", ["count"], " thread?"],
+        "other": ["Archive ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "e646266611a7113a": "No settled threads to archive",
+  "2e1e5ee73c3dab69": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread?"],
+        "other": ["Archive all ", ["count"], " settled threads?"]
+      }
+    ]
+  ],
+  "2df8c4e75f91c3f8": "Could not archive settled threads",
   "5ddd22b70b76ed3e": "In Seitenleiste öffnen",
   "8d739f39efade9eb": ["Kopieren fehlgeschlagen. Gib stattdessen ", ["command"], " ein."],
   "5d3ec9d6b326fe06": "Einordnung konnte nicht gestartet werden",
@@ -9041,6 +9094,7 @@
   "d76787f796274a3c": ["Thread „", ["title"], "“ loslösen?"],
   "6695b76e97426e7a": "Dadurch wird der Thread aus deinem Bereich „Angeheftet“ entfernt.",
   "705d2c620bd5c963": "Thread gelöscht, aber die Navigation ist fehlgeschlagen",
+  "e86398c33c2a0ef7": "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
   "e7948a6f2bea1555": "Archivieren konnte nicht rückgängig gemacht werden",
   "2031547d8a200722": "Diese Unterhaltung wurde aus dem Archiv entfernt.",
   "99a1e8b0fadf39c2": "Dieser Thread ist der einzige, der mit diesem Worktree verknüpft ist:",
@@ -9320,6 +9374,7 @@
   "ee22957b5fbb641a": "Diese Verbindung kann keine Host-Dateien durchsuchen.",
   "41641060bcd240e1": ["Die Suche ist auf ", ["count"], " Zeichen begrenzt."],
   "78d84dfb70888176": "Die Anfrage an die Umgebung ist fehlgeschlagen.",
+  "ed9438d1bb177c7a": "Could not load all settled threads. No threads were archived. Try again.",
   "aaef714545c093db": "Repository wird initialisiert",
   "19002185afc9bed1": "Repository wird veröffentlicht",
   "a77f3a8c8a54e566": "Pull-Request-Thread wird vorbereitet",
@@ -21821,6 +21876,7 @@
   "4851fe12e61ec84b": "Aufgeweckt-Hinweis schließen",
   "4fca00950ff1db87": "Titel wird neu generiert",
   "467c8192b9726ba6": "Erledigt aufheben",
+  "4352575655c0f280": "Archive all",
   "9e8470dfcf1004d6": "Thread erledigen",
   "a50ebf873ed7e8af": [
     [

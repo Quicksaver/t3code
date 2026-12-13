@@ -679,7 +679,7 @@ Fresh archives enable incremental vacuum before WAL initialization. Cleanup recl
 
 ## Default Sidebar Archive Controls
 
-**Worktree branch:** `feat/sidebar-v2-archive-controls` at `b66d730400` above `base/main`.
+**Worktree branch:** `feat/sidebar-v2-archive-controls` at `48e3b4ea18` above `base/main`.
 
 ### Archive lifecycle
 

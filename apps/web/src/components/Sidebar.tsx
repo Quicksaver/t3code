@@ -76,7 +76,10 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import {
+  resolveListedAncestorThreadRef,
+  unloadedOlderSettledCount,
+} from "@t3tools/client-runtime/state/threads";
 
 import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -169,6 +172,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
+import { loadSettledArchiveTargets } from "../state/settledArchiveTargets";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
@@ -267,6 +271,8 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { filterArchivableSidebarThreads } from "./SidebarArchiveControls.logic";
+import { SidebarArchiveAllButton } from "./SidebarArchiveControls";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -282,6 +288,7 @@ import {
 import { useComposerHandleContext } from "../composerHandleContext";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { useSidebarArchiveActions } from "../hooks/useSidebarArchiveActions";
 import {
   SidebarSearchResultRow,
   SortableThreadRow,
@@ -605,11 +612,12 @@ function useSidebarThreads(input: {
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+  const settledScopes = resolveOlderSettledScopes({
+    environmentIds: [...serverConfigs.keys()],
+    scopedProjectKeys,
+  });
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()],
-      scopedProjectKeys,
-    }),
+    scopes: settledScopes,
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
@@ -699,6 +707,7 @@ function useSidebarThreads(input: {
           ],
     settledVisibleCount,
     settledCount,
+    settledScopes,
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
@@ -1465,6 +1474,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     searchableThreads,
     settledVisibleCount,
     settledCount,
+    settledScopes,
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
@@ -1631,10 +1641,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setSearchHighlightKey(searchResultKeys[index] ?? null);
   };
 
+  const operableSettledEnvironments = useEnvironmentsWithScope(
+    settledScopes,
+    AuthOrchestrationOperateScope,
+  );
+  const archivableSettledThreads = filterArchivableSidebarThreads(settledThreads, (thread) =>
+    operableSettledEnvironments.has(thread.environmentId),
+  );
+  const hasUnloadedSettledThreads =
+    unloadedOlderSettledCount({
+      olderSettled: (environmentId) =>
+        operableSettledEnvironments.has(environmentId)
+          ? (olderSettledShelf.environments.get(environmentId)?.older ?? null)
+          : null,
+      scopes: settledScopes,
+      threads,
+    }) > 0;
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
   const settledThreadKeysRef = useRef(settledThreadKeys);
+  const settledScopesRef = useRef(settledScopes);
+  const { archiveAllSettled, archiveSelectedEntries, attemptArchive, isArchivingAllSettled } =
+    useSidebarArchiveActions({
+      archiveThread,
+      loadSettledThreads: () => loadSettledArchiveTargets(settledScopes),
+      confirmThreadArchive,
+      settledScopesRef,
+    });
+  const attemptArchiveStable = useStableCallback(attemptArchive);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
   const { draftIds, routeDraftComposer } = useSidebarDrafts(
@@ -2214,6 +2249,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     orderedThreadKeysRef.current = orderedThreadKeys;
     threadByKeyRef.current = threadByKey;
     settledThreadKeysRef.current = settledThreadKeys;
+    settledScopesRef.current = settledScopes;
     snoozedThreadKeysRef.current = snoozedThreadKeys;
     sectionByThreadKeyRef.current = sectionByThreadKey;
   });
@@ -2450,6 +2486,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
+    !isArchivingAllSettled &&
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
@@ -2508,7 +2545,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         workingThreads.length +
         snoozedThreads.length +
         settledCount ===
-        0
+        0 &&
+      // Keep the bulk control mounted until its batch finishes.
+      !isArchivingAllSettled
     ) {
       return [];
     }
@@ -2997,6 +3036,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       if (threadKeys.length === 0) return;
       const count = threadKeys.length;
+      const hasRunningThread = threadKeys.some(
+        (threadKey) => !threadRuntimeCanArchive(threadByKeyRef.current.get(threadKey)?.runtime),
+      );
       const selectionNow = new Date();
       const selectedThreads = threadKeys.flatMap((threadKey) => {
         const thread = threadByKeyRef.current.get(threadKey);
@@ -3116,6 +3158,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ],
             [
               {
+                id: "archive",
+                label: gt`Archive (${{ count }})`,
+                disabled: hasRunningThread || !canOperateThreads(selectedThreads),
+              },
+              {
                 id: "delete",
                 label: gt`Delete (${{ count }})`,
                 destructive: true,
@@ -3206,6 +3253,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         clearSelection();
+        return;
+      }
+      if (clicked.value === "archive") {
+        await archiveSelectedEntries(
+          threadKeys.flatMap((threadKey) => {
+            const thread = threadByKeyRef.current.get(threadKey);
+            if (!thread) return [];
+            return [
+              {
+                threadKey,
+                threadRef: scopeThreadRef(thread.environmentId, thread.id),
+              },
+            ];
+          }),
+        );
         return;
       }
       if (clicked.value === "mark-unread") {
@@ -3544,34 +3606,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
             return;
-          case "archive": {
-            if (confirmThreadArchive) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive thread "${{ title: thread.title }}"?`),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            let didArchive = false;
-            const result = await archiveThread(threadRef, {
-              onArchived: () => {
-                didArchive = true;
-              },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: didArchive
-                    ? gt`Thread archived, but navigation failed`
-                    : gt`Failed to archive thread`,
-                  description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
-                }),
-              );
-              return;
-            }
+          case "archive":
+            await attemptArchive(threadRef);
             return;
-          }
           case "delete": {
             if (confirmThreadDelete) {
               const confirmed = await settlePromise(() =>
@@ -4167,6 +4204,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onSettle={attemptSettleStable}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
+                          onArchive={attemptArchiveStable}
                           onSnooze={attemptSnooze}
                           onUnsnooze={attemptUnsnooze}
                           onUnpin={attemptUnpin}
@@ -4423,6 +4461,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
+                              trailing={
+                                <SidebarArchiveAllButton
+                                  archivableCount={archivableSettledThreads.length}
+                                  hasUnloadedThreads={hasUnloadedSettledThreads}
+                                  isArchiving={isArchivingAllSettled}
+                                  onArchiveAll={archiveAllSettled}
+                                />
+                              }
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{
