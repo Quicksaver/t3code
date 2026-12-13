@@ -133,6 +133,7 @@ beforeEach(() => {
   }
   router.navigate.mockClear();
   router.state.location.href = "/";
+  waitForThreadShell.mockClear();
   router.state.matches[0]!.params = {};
   threadShell.pinOrderKey = "a0";
   threadShell.pinnedAt = null;
@@ -211,6 +212,31 @@ describe("archive Undo", () => {
       }
     },
   );
+
+  it("stays put when the archived thread was not open", async () => {
+    const actions = useThreadActions();
+    await actions.archiveThread(target);
+    await currentUndo()();
+    expect(commands.unarchive).toHaveBeenCalledOnce();
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(waitForThreadShell).not.toHaveBeenCalled();
+  });
+
+  it("reports restored data that never arrives without opening a missing-thread route", async () => {
+    const add = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    router.state.matches[0]!.params = target;
+    await useThreadActions().archiveThread(target);
+    waitForThreadShell.mockResolvedValueOnce(false);
+    await currentUndo()();
+    expect(commands.unarchive).toHaveBeenCalledOnce();
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Failed to undo archive",
+        description: expect.stringContaining("The thread was restored"),
+      }),
+    );
+  });
 });
 
 describe("archive navigation", () => {

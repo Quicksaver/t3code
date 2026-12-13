@@ -7771,6 +7771,7 @@
   "09c559484f1464e3": ["Snooze (", ["count"], ")"],
   "bc5ec5a92e253965": "Custom…",
   "0dd9c50df357f591": ["Mark unread (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archive (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Delete (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -7804,8 +7805,25 @@
   "d496164500ab1b6d": "Path unavailable",
   "aed3c03f29d8a756": "This thread does not have a workspace path to copy.",
   "4bc62b1c19ddcfc8": ["Archive thread \"", ["title"], "\"?"],
+  "078c261991e9dfd1": "Archive this thread?",
   "0b4cbe90b5ec4cd8": "Thread archived, but navigation failed",
   "bce781677dec6069": "Failed to archive thread",
+  "8d8b0e129dd2f920": "Failed to archive threads",
+  "7ff41f0d1e24bc75": "No threads archived",
+  "c42ae839ab908f8a": "Some threads were not archived",
+  "491001e4abfc4048": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 thread was no longer eligible for this archive action and was skipped.",
+        "other": [
+          ["count"],
+          " threads were no longer eligible for this archive action and were skipped."
+        ]
+      }
+    ]
+  ],
   "5e26a7ec14a66804": ["Delete thread \"", ["title"], "\"?"],
   "58be89b53188dea6": "This permanently clears conversation history for this thread.",
   "2713f967f437f01d": "Failed to delete thread",
@@ -8527,6 +8545,18 @@
   "8f769eaef1b7d7e8": "Never",
   "53f81ff92ff07943": "Thread ID",
   "875235e18aff9e7e": "Archive thread",
+  "e9b0beaa5391b8f5": "Archiving settled threads",
+  "d6c254a4951cc43b": "Archive all settled threads",
+  "48d19a4ed24d6a2f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread"],
+        "other": ["Archive all ", ["count"], " settled threads"]
+      }
+    ]
+  ],
   "22cdd22bba830acc": "Delete",
   "6ac6617c5cc58099": "Title generation failed.",
   "9c3335ce1b33fac4": "Failed to regenerate thread title",
@@ -8617,6 +8647,7 @@
   "95f022c48452dc26": "Unknown IndexedDB remove error",
   "209af684ae725118": "Unknown IndexedDB cursor error",
   "3d972ff4e82a7a4a": "Desktop secure storage is unavailable in this system context.",
+  "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
   "fc37d0dc21caa8aa": [
     "Settled ",
     [
@@ -8773,6 +8804,28 @@
   "b17960a16cc445b4": "The save failed. Try reconnecting and saving again.",
   "80d6f348b2263cd0": "Setting saved on some environments",
   "e75521c17d51ef09": ["Saved on ", ["environments"], "."],
+  "46a914adba51f728": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive ", ["count"], " thread?"],
+        "other": ["Archive ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "e646266611a7113a": "No settled threads to archive",
+  "2e1e5ee73c3dab69": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread?"],
+        "other": ["Archive all ", ["count"], " settled threads?"]
+      }
+    ]
+  ],
+  "2df8c4e75f91c3f8": "Could not archive settled threads",
   "5ddd22b70b76ed3e": "Open in side panel",
   "8d739f39efade9eb": ["Could not copy. Type ", ["command"], " instead."],
   "5d3ec9d6b326fe06": "Could not start triage",
@@ -8801,6 +8854,7 @@
   "d76787f796274a3c": ["Unpin thread \"", ["title"], "\"?"],
   "6695b76e97426e7a": "This will move the thread out of your pinned section.",
   "705d2c620bd5c963": "Thread deleted, but navigation failed",
+  "e86398c33c2a0ef7": "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
   "e7948a6f2bea1555": "Failed to undo archive",
   "99a1e8b0fadf39c2": "This thread is the only one linked to this worktree:",
   "82c8341b89d7abbf": "Delete the worktree too?",
@@ -9080,6 +9134,7 @@
   "ee22957b5fbb641a": "This connection cannot search host files.",
   "41641060bcd240e1": ["Search is limited to ", ["count"], " characters."],
   "78d84dfb70888176": "The environment request failed.",
+  "ed9438d1bb177c7a": "Could not load all settled threads. No threads were archived. Try again.",
   "aaef714545c093db": "Initializing repository",
   "19002185afc9bed1": "Publishing repository",
   "a77f3a8c8a54e566": "Preparing pull request thread",
@@ -21369,6 +21424,7 @@
   "4851fe12e61ec84b": "Dismiss Woke notification",
   "4fca00950ff1db87": "Regenerating title",
   "467c8192b9726ba6": "Un-settle thread",
+  "4352575655c0f280": "Archive all",
   "9e8470dfcf1004d6": "Settle thread",
   "a50ebf873ed7e8af": [
     [

@@ -8680,6 +8680,7 @@
   "09c559484f1464e3": ["Uśpij (", ["count"], ")"],
   "bc5ec5a92e253965": "Niestandardowe…",
   "0dd9c50df357f591": ["Oznacz jako nieprzeczytane (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archive (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Usuń (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -8717,8 +8718,25 @@
   "d496164500ab1b6d": "Ścieżka niedostępna",
   "aed3c03f29d8a756": "Ten wątek nie ma ścieżki obszaru roboczego do skopiowania.",
   "4bc62b1c19ddcfc8": ["Zarchiwizować wątek \\\"", ["title"], "\\\"?"],
+  "078c261991e9dfd1": "Archive this thread?",
   "0b4cbe90b5ec4cd8": "Wątek zarchiwizowany, ale nawigacja nie powiodła się",
   "bce781677dec6069": "Nie udało się zarchiwizować wątku",
+  "8d8b0e129dd2f920": "Failed to archive threads",
+  "7ff41f0d1e24bc75": "No threads archived",
+  "c42ae839ab908f8a": "Some threads were not archived",
+  "491001e4abfc4048": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 thread was no longer eligible for this archive action and was skipped.",
+        "other": [
+          ["count"],
+          " threads were no longer eligible for this archive action and were skipped."
+        ]
+      }
+    ]
+  ],
   "5e26a7ec14a66804": ["Usunąć wątek \\\"", ["title"], "\\\"?"],
   "58be89b53188dea6": "To trwale czyści historię konwersacji tego wątku.",
   "2713f967f437f01d": "Nie udało się usunąć wątku",
@@ -9601,6 +9619,18 @@
   "8f769eaef1b7d7e8": "Nigdy",
   "53f81ff92ff07943": "Identyfikator wątku",
   "875235e18aff9e7e": "Zarchiwizuj wątek",
+  "e9b0beaa5391b8f5": "Archiving settled threads",
+  "d6c254a4951cc43b": "Archive all settled threads",
+  "48d19a4ed24d6a2f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread"],
+        "other": ["Archive all ", ["count"], " settled threads"]
+      }
+    ]
+  ],
   "22cdd22bba830acc": "Usuń",
   "6ac6617c5cc58099": "Generowanie tytułu nie powiodło się.",
   "9c3335ce1b33fac4": "Nie udało się wygenerować ponownie tytułu wątku",
@@ -9703,6 +9733,7 @@
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
+  "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -9882,6 +9913,28 @@
   "b17960a16cc445b4": "Zapis nie powiódł się. Spróbuj ponownie połączyć się i zapisać.",
   "80d6f348b2263cd0": "Ustawienie zapisane na części środowisk",
   "e75521c17d51ef09": ["Zapisano na ", ["environments"], "."],
+  "46a914adba51f728": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive ", ["count"], " thread?"],
+        "other": ["Archive ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "e646266611a7113a": "No settled threads to archive",
+  "2e1e5ee73c3dab69": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread?"],
+        "other": ["Archive all ", ["count"], " settled threads?"]
+      }
+    ]
+  ],
+  "2df8c4e75f91c3f8": "Could not archive settled threads",
   "5ddd22b70b76ed3e": "Otwórz w panelu bocznym",
   "8d739f39efade9eb": ["Nie udało się skopiować. Wpisz zamiast tego ", ["command"], "."],
   "5d3ec9d6b326fe06": "Nie udało się rozpocząć triażu",
@@ -9910,6 +9963,7 @@
   "d76787f796274a3c": ["Odepnąć wątek \\\"", ["title"], "\\\"?"],
   "6695b76e97426e7a": "To przeniesie wątek poza sekcję przypiętych.",
   "705d2c620bd5c963": "Wątek usunięty, ale nawigacja nie powiodła się",
+  "e86398c33c2a0ef7": "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
   "e7948a6f2bea1555": "Nie udało się cofnąć archiwizacji",
   "99a1e8b0fadf39c2": "Ten wątek jest jedynym powiązanym z tym worktree:",
   "82c8341b89d7abbf": "Usunąć również worktree?",
@@ -10201,6 +10255,7 @@
   "ee22957b5fbb641a": "To połączenie nie może przeszukiwać plików hosta.",
   "41641060bcd240e1": ["Wyszukiwanie jest ograniczone do ", ["count"], " znaków."],
   "78d84dfb70888176": "Żądanie środowiska nie powiodło się.",
+  "ed9438d1bb177c7a": "Could not load all settled threads. No threads were archived. Try again.",
   "aaef714545c093db": "Inicjalizowanie repozytorium",
   "19002185afc9bed1": "Publikowanie repozytorium",
   "a77f3a8c8a54e566": "Przygotowywanie wątku pull requesta",
@@ -23258,6 +23313,7 @@
   "4851fe12e61ec84b": "Ukryj powiadomienie o obudzeniu",
   "4fca00950ff1db87": "Ponowne generowanie tytułu",
   "467c8192b9726ba6": "Cofnij dokończenie wątku",
+  "4352575655c0f280": "Archive all",
   "9e8470dfcf1004d6": "Dokończ wątek",
   "a50ebf873ed7e8af": [
     [

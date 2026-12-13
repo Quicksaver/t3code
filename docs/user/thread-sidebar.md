@@ -91,6 +91,8 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 > Tip: If a scheduled task targets a thread, settle it instead of archiving—archiving causes scheduled runs to fail.
 
+On web and desktop, a settled thread can also be archived from its row. **Archive all** on the **Settled** header archives eligible settled threads in the current project scope, including threads behind **Show more**, and asks first when **Archive confirmation** is on. Threads hidden by tag filters, including delegated work following a hidden parent, are left out, as are threads whose provider is running or that this connection cannot change. A thread that becomes hidden, starts running, is un-settled, or is snoozed before its turn is skipped with a warning. Threads revealed while confirmation is open do not join that batch. Each archived thread shows its own **Undo**.
+
 ### Settlement rules and hooks
 
 - **Automatic settlement** runs even while your apps are closed. By default, the server settles a thread after 7 days of inactivity or when [its PR](#link-a-pull-request) merges or closes. Active work, pending questions or approvals, and background work the agent is waiting for block automatic settlement. Configure rules in **Settings → Threads** (per environment or **All environments**), including **Keep threads with a PR**.

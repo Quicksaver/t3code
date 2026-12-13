@@ -7910,6 +7910,7 @@
   "09c559484f1464e3": ["Posponer (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
   "0dd9c50df357f591": ["Marcar como no leídos (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archive (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Eliminar (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -7943,8 +7944,25 @@
   "d496164500ab1b6d": "Ruta no disponible",
   "aed3c03f29d8a756": "Este hilo no tiene una ruta de espacio de trabajo para copiar.",
   "4bc62b1c19ddcfc8": ["¿Archivar el hilo \"", ["title"], "\"?"],
+  "078c261991e9dfd1": "Archive this thread?",
   "0b4cbe90b5ec4cd8": "Hilo archivado, pero falló la navegación",
   "bce781677dec6069": "No se pudo archivar el hilo",
+  "8d8b0e129dd2f920": "Failed to archive threads",
+  "7ff41f0d1e24bc75": "No threads archived",
+  "c42ae839ab908f8a": "Some threads were not archived",
+  "491001e4abfc4048": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 thread was no longer eligible for this archive action and was skipped.",
+        "other": [
+          ["count"],
+          " threads were no longer eligible for this archive action and were skipped."
+        ]
+      }
+    ]
+  ],
   "5e26a7ec14a66804": ["¿Eliminar el hilo \"", ["title"], "\"?"],
   "58be89b53188dea6": "Esto borra de forma permanente el historial de conversación de este hilo.",
   "2713f967f437f01d": "No se pudo eliminar el hilo",
@@ -8677,6 +8695,18 @@
   "8f769eaef1b7d7e8": "Nunca",
   "53f81ff92ff07943": "ID del hilo",
   "875235e18aff9e7e": "Archivar hilo",
+  "e9b0beaa5391b8f5": "Archiving settled threads",
+  "d6c254a4951cc43b": "Archive all settled threads",
+  "48d19a4ed24d6a2f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread"],
+        "other": ["Archive all ", ["count"], " settled threads"]
+      }
+    ]
+  ],
   "22cdd22bba830acc": "Eliminar",
   "6ac6617c5cc58099": "Falló la generación del título.",
   "9c3335ce1b33fac4": "No se pudo regenerar el título del hilo",
@@ -8767,6 +8797,7 @@
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
   "3d972ff4e82a7a4a": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
+  "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -8919,6 +8950,28 @@
   "b17960a16cc445b4": "Falló el guardado. Prueba a volver a conectar y guardar de nuevo.",
   "80d6f348b2263cd0": "Ajuste guardado en algunos entornos",
   "e75521c17d51ef09": ["Guardado en ", ["environments"], "."],
+  "46a914adba51f728": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive ", ["count"], " thread?"],
+        "other": ["Archive ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "e646266611a7113a": "No settled threads to archive",
+  "2e1e5ee73c3dab69": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread?"],
+        "other": ["Archive all ", ["count"], " settled threads?"]
+      }
+    ]
+  ],
+  "2df8c4e75f91c3f8": "Could not archive settled threads",
   "5ddd22b70b76ed3e": "Abrir en el panel lateral",
   "8d739f39efade9eb": ["No se pudo copiar. Escribe ", ["command"], " en su lugar."],
   "5d3ec9d6b326fe06": "No se pudo iniciar el análisis",
@@ -8947,6 +9000,7 @@
   "d76787f796274a3c": ["¿Desfijar el hilo \"", ["title"], "\"?"],
   "6695b76e97426e7a": "Esto sacará el hilo de tu sección de fijados.",
   "705d2c620bd5c963": "Hilo eliminado, pero falló la navegación",
+  "e86398c33c2a0ef7": "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
   "e7948a6f2bea1555": "No se pudo deshacer el archivado",
   "99a1e8b0fadf39c2": "Este hilo es el único vinculado a este worktree:",
   "82c8341b89d7abbf": "¿Eliminar también el worktree?",
@@ -9223,6 +9277,7 @@
   "ee22957b5fbb641a": "Esta conexión no puede buscar archivos del host.",
   "41641060bcd240e1": ["La búsqueda está limitada a ", ["count"], " caracteres."],
   "78d84dfb70888176": "Falló la solicitud al entorno.",
+  "ed9438d1bb177c7a": "Could not load all settled threads. No threads were archived. Try again.",
   "aaef714545c093db": "Inicializando el repositorio",
   "19002185afc9bed1": "Publicando el repositorio",
   "a77f3a8c8a54e566": "Preparando el hilo de la pull request",
@@ -21633,6 +21688,7 @@
   "4851fe12e61ec84b": "Descartar notificación de reactivación",
   "4fca00950ff1db87": "Regenerando título",
   "467c8192b9726ba6": "Quitar hilo de resueltos",
+  "4352575655c0f280": "Archive all",
   "9e8470dfcf1004d6": "Resolver hilo",
   "a50ebf873ed7e8af": [
     [

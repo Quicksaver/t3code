@@ -457,15 +457,24 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(target.environmentId);
     if (opts.navigate) {
-      // The reply arrives before the shell stream, and the route sends an unlisted thread home.
-      await waitForThreadShell(target);
-      if (router.state.location.href !== requestingRouteHref) return result;
-      return settlePromise(() =>
-        router.navigate({
+      return settlePromise(async () => {
+        // The command receipt can arrive before the live shell restores the thread.
+        const restored = await waitForThreadShell(target);
+        if (router.state.location.href !== requestingRouteHref) return;
+        if (!restored) {
+          throw new Error(
+            m(
+              msg(
+                "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
+              ),
+            ),
+          );
+        }
+        await router.navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(target),
-        }),
-      );
+        });
+      });
     }
     return result;
   };

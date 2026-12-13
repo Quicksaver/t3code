@@ -7531,6 +7531,7 @@
   "09c559484f1464e3": ["スヌーズ (", ["count"], ")"],
   "bc5ec5a92e253965": "カスタム…",
   "0dd9c50df357f591": ["未読にする (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archive (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["削除 (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
@@ -7562,8 +7563,25 @@
   "d496164500ab1b6d": "パスを利用できません",
   "aed3c03f29d8a756": "このスレッドにはコピーできるワークスペースのパスがありません。",
   "4bc62b1c19ddcfc8": ["スレッド「", ["title"], "」をアーカイブしますか？"],
+  "078c261991e9dfd1": "Archive this thread?",
   "0b4cbe90b5ec4cd8": "スレッドはアーカイブされましたが、移動に失敗しました",
   "bce781677dec6069": "スレッドをアーカイブできませんでした",
+  "8d8b0e129dd2f920": "Failed to archive threads",
+  "7ff41f0d1e24bc75": "No threads archived",
+  "c42ae839ab908f8a": "Some threads were not archived",
+  "491001e4abfc4048": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 thread was no longer eligible for this archive action and was skipped.",
+        "other": [
+          ["count"],
+          " threads were no longer eligible for this archive action and were skipped."
+        ]
+      }
+    ]
+  ],
   "5e26a7ec14a66804": ["スレッド「", ["title"], "」を削除しますか？"],
   "58be89b53188dea6": "このスレッドの会話履歴が完全に消去されます。",
   "2713f967f437f01d": "スレッドを削除できませんでした",
@@ -8200,6 +8218,18 @@
   "8f769eaef1b7d7e8": "しない",
   "53f81ff92ff07943": "スレッド ID",
   "875235e18aff9e7e": "スレッドをアーカイブ",
+  "e9b0beaa5391b8f5": "Archiving settled threads",
+  "d6c254a4951cc43b": "Archive all settled threads",
+  "48d19a4ed24d6a2f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread"],
+        "other": ["Archive all ", ["count"], " settled threads"]
+      }
+    ]
+  ],
   "22cdd22bba830acc": "削除",
   "6ac6617c5cc58099": "タイトルの生成に失敗しました。",
   "9c3335ce1b33fac4": "スレッドのタイトルを再生成できませんでした",
@@ -8292,6 +8322,7 @@
   "95f022c48452dc26": "不明な IndexedDB 削除エラー",
   "209af684ae725118": "不明な IndexedDB カーソルエラー",
   "3d972ff4e82a7a4a": "このシステムのコンテキストではデスクトップのセキュアストレージを利用できません。",
+  "da6c4141da557cc4": "This connection cannot change one or more of these threads.",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -8434,6 +8465,28 @@
   "b17960a16cc445b4": "保存に失敗しました。再接続してから、もう一度保存してください。",
   "80d6f348b2263cd0": "一部の環境で設定を保存しました",
   "e75521c17d51ef09": [["environments"], " に保存しました。"],
+  "46a914adba51f728": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive ", ["count"], " thread?"],
+        "other": ["Archive ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "e646266611a7113a": "No settled threads to archive",
+  "2e1e5ee73c3dab69": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Archive all ", ["count"], " settled thread?"],
+        "other": ["Archive all ", ["count"], " settled threads?"]
+      }
+    ]
+  ],
+  "2df8c4e75f91c3f8": "Could not archive settled threads",
   "5ddd22b70b76ed3e": "サイドパネルで開く",
   "8d739f39efade9eb": ["コピーできませんでした。代わりに ", ["command"], " と入力してください。"],
   "5d3ec9d6b326fe06": "トリアージを開始できませんでした",
@@ -8462,6 +8515,7 @@
   "d76787f796274a3c": ["スレッド「", ["title"], "」のピン留めを解除しますか？"],
   "6695b76e97426e7a": "スレッドがピン留めセクションから移動します。",
   "705d2c620bd5c963": "スレッドは削除されましたが、移動に失敗しました",
+  "e86398c33c2a0ef7": "The thread was restored, but its data did not reach this client. Reconnect and open it from the sidebar.",
   "e7948a6f2bea1555": "アーカイブを元に戻せませんでした",
   "99a1e8b0fadf39c2": "このワークツリーにリンクされているのは、このスレッドだけです:",
   "82c8341b89d7abbf": "ワークツリーも削除しますか？",
@@ -8734,6 +8788,7 @@
   "ee22957b5fbb641a": "この接続ではホストのファイルを検索できません。",
   "41641060bcd240e1": ["検索は ", ["count"], " 文字までです。"],
   "78d84dfb70888176": "環境へのリクエストに失敗しました。",
+  "ed9438d1bb177c7a": "Could not load all settled threads. No threads were archived. Try again.",
   "aaef714545c093db": "リポジトリを初期化しています",
   "19002185afc9bed1": "リポジトリを公開しています",
   "a77f3a8c8a54e566": "プルリクエストのスレッドを準備しています",
@@ -20726,6 +20781,7 @@
   "4851fe12e61ec84b": "再開の通知を閉じる",
   "4fca00950ff1db87": "タイトルを再生成しています",
   "467c8192b9726ba6": "スレッドの対応済みを解除",
+  "4352575655c0f280": "Archive all",
   "9e8470dfcf1004d6": "スレッドを対応済みにする",
   "a50ebf873ed7e8af": [
     [
