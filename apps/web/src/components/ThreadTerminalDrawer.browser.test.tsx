@@ -31,6 +31,7 @@ const fixture = vi.hoisted(() => ({
   emitFocusInput: false,
   typeIntoSurface: null as ((data: string) => void) | null,
   pressKey: null as ((event: KeyboardEvent) => boolean) | null,
+  setPrimaryKeybindings: (_keybindings: ResolvedKeybindingsConfig) => {},
   writes: [] as Array<{ threadId: string; data: string; expectedPid?: number }>,
   writeFramings: [] as Array<{
     plainWrite?: "start" | "continue" | "end" | "abort";
@@ -292,7 +293,13 @@ vi.mock("../state/use-atom-command", () => ({
 vi.mock("../state/server", async () => {
   const Atom = await import("effect/reactivity/Atom");
   const config = Atom.make(null);
-  return { serverEnvironment: { configValueAtom: () => config } };
+  const primaryKeybindings = Atom.make<ResolvedKeybindingsConfig>([]).pipe(Atom.keepAlive);
+  fixture.setPrimaryKeybindings = (keybindings) =>
+    appAtomRegistry.set(primaryKeybindings, keybindings);
+  return {
+    primaryServerKeybindingsAtom: primaryKeybindings,
+    serverEnvironment: { configValueAtom: () => config },
+  };
 });
 vi.mock("../state/terminal", () => ({
   terminalEnvironment: {
@@ -377,6 +384,7 @@ function Drawer(props: {
 
 function setup(originalStatus: "starting" | "running" | "exited" = "exited") {
   fixture.resetSessions();
+  fixture.setPrimaryKeybindings([]);
   const original: ScopedThreadRef = {
     environmentId: EnvironmentId.make(`environment-a-${expect.getState().currentTestName}`),
     threadId: ThreadId.make("thread-a"),
@@ -511,6 +519,30 @@ it("refocuses and selects the find query when the find shortcut is pressed insid
   expect(event.defaultPrevented).toBe(true);
   expect(document.activeElement).toBe(input);
   expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["needle", 0, 6]);
+});
+
+it("uses app cycle bindings and leaves destination-only cycle chords to the shell", async () => {
+  const { other: threadRef } = setup();
+  fixture.setPrimaryKeybindings(
+    compileResolvedKeybindingsConfig([{ key: "ctrl+y", command: "terminal.next" }]),
+  );
+  await using _screen = await render(
+    <Drawer
+      threadRef={threadRef}
+      onCloseTerminal={() => {}}
+      keybindings={compileResolvedKeybindingsConfig([{ key: "ctrl+e", command: "terminal.next" }])}
+    />,
+  );
+  await act(async () => {
+    fixture.pendingSurfaces.shift()?.();
+  });
+  const terminalHandles = (key: string, code: string) =>
+    fixture.surfaceOptions
+      .at(-1)!
+      .beforeKey(new KeyboardEvent("keydown", { key, code, ctrlKey: true }));
+
+  expect(terminalHandles("e", "KeyE")).toBe(true);
+  expect(terminalHandles("y", "KeyY")).toBe(false);
 });
 
 it("only activates terminal paths confirmed to exist on their environment", async () => {

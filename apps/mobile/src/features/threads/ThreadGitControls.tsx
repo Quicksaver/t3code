@@ -7,7 +7,6 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentId,
   type GitRunStackedActionResult,
-  type ProjectScript,
   ThreadId,
   type ThreadPullRequestLink,
   type VcsStatusResult,
@@ -32,7 +31,7 @@ import { useReconciledThreadPullRequests } from "../../state/pull-request-observ
 import { useEnvironmentScope } from "../../state/session";
 import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { buildThreadTerminalMenu, type TerminalMenuSession } from "../terminal/terminalMenu";
+import { buildThreadTerminalMenu, type ThreadTerminalMenuInput } from "../terminal/terminalMenu";
 import {
   compactMenuBranchLabel,
   compactMenuStatus,
@@ -64,16 +63,10 @@ export type ThreadGitMenuProps = {
   readonly onRunAction: (input: GitActionRequestInput) => Promise<GitRunStackedActionResult | null>;
 };
 
-export type ThreadGitControlsProps = ThreadGitMenuProps & {
-  readonly canOpenTerminal: boolean;
-  readonly canOperateTerminal: boolean;
-  readonly canOpenFiles: boolean;
-  readonly projectScripts: ReadonlyArray<ProjectScript>;
-  readonly terminalSessions: ReadonlyArray<TerminalMenuSession>;
-  readonly onOpenTerminal: (terminalId?: string | null) => void;
-  readonly onOpenNewTerminal: () => void;
-  readonly onRunProjectScript: (script: ProjectScript) => Promise<void>;
-};
+export type ThreadGitControlsProps = ThreadGitMenuProps &
+  ThreadTerminalMenuInput & {
+    readonly canOpenFiles: boolean;
+  };
 
 function useThreadGitControlModel(props: ThreadGitMenuProps) {
   const navigation = useNavigation();

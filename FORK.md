@@ -753,7 +753,7 @@ Each sidebar and chat-header archive uses the shared archive command. Completed 
 
 ## Cross-environment Project Actions
 
-**Worktree branch:** `feat/cross-environment-project-actions` at `4810a9c68e` above `base/main`.
+**Worktree branch:** `feat/cross-environment-project-actions` at `34a5e04a28` above `base/main`.
 
 ### Shared action selection and execution
 
@@ -794,6 +794,8 @@ Single-close confirmation uses the owning window and original panel owner across
 `features/threads/useRemoteProjectActions.ts` launches through the shared runtime. `features/terminal/ThreadTerminalRouteScreen.tsx` and `useTerminalExitNavigation.ts` preserve the destination project, environment and label through reconnect, terminal replacement and exit. Clipboard paste, selection, keyboard accessories, Android hardware input and native close operate on the selected destination. The final shell exit returns to the source conversation.
 
 ### Integration on main
+
+Web shortcuts and the shared project action menus subscribe to the configuration they use. The mobile terminal reads the destination host OS through the same configuration map as ordinary terminals.
 
 Web and native retain the archive controls and destination script translations together. Terminal cycling and bulk close use the destination’s live grants and session owner. Conditional close passes the viewer identity through the terminal RPC handler to avoid closing a replacement session. Close the active browser last so it reopens first. Completion follows the current side-chat host and leaves fresh composer input alone.
 

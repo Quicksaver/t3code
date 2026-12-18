@@ -1,12 +1,16 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { projectActionThreadId } from "@t3tools/client-runtime/project-actions";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { useRightPanelStore } from "../rightPanelStore";
+import { fakeTimers } from "../../test/render";
+import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { requestWorkspaceFocus, startWorkspaceFocusIn } from "./workspaceFocus";
 
 import {
   consumePendingTerminalFocus,
+  focusActivePanelTerminal,
   focusTerminal,
   focusTerminalOnNavigation,
   focusTerminalViewport,
@@ -45,6 +49,98 @@ function mountClippedViewport() {
 }
 
 describe("focusTerminalViewport", () => {
+  const destination = {
+    environmentId: EnvironmentId.make("destination"),
+    projectId: ProjectId.make("actions"),
+    projectCwd: "/destination",
+    environmentLabel: "Mac",
+    label: "Run on Mac",
+  };
+
+  it.each(["launch", "split"] as const)(
+    "focuses the destination viewport after a remote action %s, even with a colliding source id",
+    async (operation) => {
+      const source = scopeThreadRef(EnvironmentId.make("source"), ThreadId.make(operation));
+      const target = scopeThreadRef(destination.environmentId, projectActionThreadId(destination));
+      const panel = useRightPanelStore.getState();
+      panel.openTerminal(source, "action", destination);
+      const terminalId = operation === "split" ? "split" : "action";
+      if (operation === "split") {
+        const { activeSurfaceId } = selectThreadRightPanelState(
+          useRightPanelStore.getState().byThreadKey,
+          source,
+        );
+        panel.splitTerminal(source, activeSurfaceId!, terminalId);
+      }
+      using localViewport = mountClippedViewport();
+      localViewport.state.visible = true;
+      using _local = {
+        [Symbol.dispose]: registerTerminalFocusTarget({
+          threadRef: source,
+          terminalId,
+          focus: localViewport.focus,
+        }),
+      };
+
+      focusActivePanelTerminal(source);
+
+      using destinationViewport = mountClippedViewport();
+      destinationViewport.state.visible = true;
+      using _destination = {
+        [Symbol.dispose]: registerTerminalFocusTarget({
+          threadRef: target,
+          terminalId,
+          focus: destinationViewport.focus,
+        }),
+      };
+      await expect.element(destinationViewport.input).toHaveFocus();
+    },
+  );
+
+  it.each(["wait", "recover", "type", "paste", "beforeinput"] as const)(
+    "preserves user intent when the Scripts button disappears before a destination mounts (%s)",
+    async (interaction) => {
+      using _timers = fakeTimers();
+      using thread = mountThread(`delayed-action-${interaction}`);
+      using _workspace = { [Symbol.dispose]: startWorkspaceFocusIn(document) };
+      using _leave = { [Symbol.dispose]: thread.enter() };
+      const details = document.createElement("section");
+      details.dataset.workspaceArea = "details";
+      const scripts = document.createElement("button");
+      details.append(scripts);
+      thread.root.append(details);
+      scripts.focus();
+
+      useRightPanelStore.getState().openTerminal(thread.ref, "action", destination);
+      requestWorkspaceFocus({ area: "panel" });
+      focusActivePanelTerminal(thread.ref);
+      if (interaction !== "wait") vi.advanceTimersByTime(2000);
+      details.remove();
+      await Promise.resolve();
+      vi.advanceTimersToNextFrame();
+      expect(document.activeElement).toBe(interaction === "wait" ? document.body : thread.composer);
+      const editing = interaction !== "wait" && interaction !== "recover";
+      if (editing) {
+        requestWorkspaceFocus({ area: "panel" });
+        await Promise.resolve();
+      }
+      if (interaction === "type") {
+        thread.composer.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+      } else if (interaction === "paste" || interaction === "beforeinput") {
+        thread.composer.dispatchEvent(new Event(interaction, { bubbles: true }));
+      }
+
+      const target = scopeThreadRef(destination.environmentId, projectActionThreadId(destination));
+      using viewport = thread.mountTerminal("action", target);
+      const expected = editing ? thread.composer : viewport.input;
+      expect(document.activeElement).toBe(expected);
+      viewport.input.dataset.workspaceArea = "panel";
+      await Promise.resolve();
+      vi.advanceTimersToNextFrame();
+      expect(document.activeElement).toBe(expected);
+    },
+  );
+
   it("keeps a request made while the drawer is hidden until it shows", () => {
     const ref = scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("hidden-drawer"));
     using viewport = mountClippedViewport();
@@ -79,12 +175,12 @@ function mountThread(threadId: string, environmentId = "env") {
   root.append(composer);
   document.body.append(root);
   const drawerState = { visible: true };
-  const mountTerminal = (id: string) => {
+  const mountTerminal = (id: string, threadRef = ref) => {
     const input = document.createElement("textarea");
     input.ariaLabel = id;
     root.append(input);
     const unregister = registerTerminalFocusTarget({
-      threadRef: ref,
+      threadRef,
       terminalId: id,
       element: input,
       focus: () => {

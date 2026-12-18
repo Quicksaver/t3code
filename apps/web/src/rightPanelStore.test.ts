@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
@@ -851,6 +851,36 @@ describe("rightPanelStore", () => {
     ).toMatchObject({ url });
     expect(state.surfaces[1]).not.toHaveProperty("url");
     expect(state.surfaces[0]).not.toHaveProperty("revealUrl");
+  });
+
+  it("reconciles split action terminals only with their destination after reload", async () => {
+    const target = {
+      environmentId: "remote" as EnvironmentId,
+      environmentLabel: "MacBookPro",
+      projectId: ProjectId.make("remote-project"),
+      projectCwd: "/remote/checkout",
+      label: "Run · MacBookPro",
+    };
+    useRightPanelStore.getState().openTerminal(refA, "action-id", target);
+    useRightPanelStore.getState().splitTerminal(refA, "terminal:action-id", "action-split");
+    const store = useRightPanelStore.getState();
+    store.reconcileTerminalSurfaces(refA, ["action-id", "action-split"], "manager", target);
+    store.reconcileTerminalSurfaces(refA, ["action-id", "action-split"], "manager");
+    store.reconcileTerminalSurfaces(refA, [], "manager");
+    await reloadRightPanelStore();
+    useRightPanelStore
+      .getState()
+      .reconcileTerminalSurfaces(refA, ["action-split"], "manager", target);
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({
+      actionTarget: target,
+      terminalIds: ["action-split"],
+      activeTerminalId: "action-split",
+    });
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces,
+    ).toEqual([]);
   });
 
   it("tracks split panes and the active pane within a terminal surface", () => {

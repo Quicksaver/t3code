@@ -1,3 +1,5 @@
+import { projectActionThreadId } from "@t3tools/client-runtime/project-actions";
+import { terminalEnvironment } from "../state/terminal";
 import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
@@ -6,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { projectActionTitle } from "~/lib/projectActionLabels";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
@@ -42,6 +45,7 @@ export function useRightPanelSurfaceClose(input: {
   const m = useMessages();
   const { threadRef, terminalLabelsById } = input;
   const view = useOwnerWindow();
+  const closeRemoteTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
   const deleteThread = useAtomCommand(threadEnvironment.delete, "side chat delete");
   const canOperatePreview = useEnvironmentScope(
@@ -66,11 +70,25 @@ export function useRightPanelSurfaceClose(input: {
     }
     if (
       surface.kind === "terminal" &&
-      readEnvironmentScope(ref.environmentId, AuthTerminalOperateScope)
+      readEnvironmentScope(
+        surface.actionTarget?.environmentId ?? ref.environmentId,
+        AuthTerminalOperateScope,
+      )
     ) {
       for (const terminalId of surface.terminalIds) {
-        storeCloseTerminal(ref, terminalId);
-        terminalActions.closeTerminalSession(terminalId, ref);
+        if (surface.actionTarget) {
+          void closeRemoteTerminal({
+            environmentId: surface.actionTarget.environmentId,
+            input: {
+              threadId: projectActionThreadId(surface.actionTarget),
+              terminalId,
+              deleteHistory: true,
+            },
+          });
+        } else {
+          storeCloseTerminal(ref, terminalId);
+          terminalActions.closeTerminalSession(terminalId, ref);
+        }
       }
     }
     if (
@@ -116,7 +134,10 @@ export function useRightPanelSurfaceClose(input: {
       () => undefined,
     );
   };
-  const finishClose = (toClose: readonly RightPanelSurface[]) => {
+  const finishClose = (
+    toClose: readonly RightPanelSurface[],
+    terminalSurfaceIdsToRelease?: ReadonlySet<string>,
+  ) => {
     if (!threadRef) return;
     const store = useRightPanelStore.getState();
     const { activeSurfaceId, surfaces } = selectThreadRightPanelState(store.byThreadKey, threadRef);
@@ -133,7 +154,13 @@ export function useRightPanelSurfaceClose(input: {
       (left, right) => Number(left.id === activeSurfaceId) - Number(right.id === activeSurfaceId),
     );
     for (const surface of releaseOrder) {
-      releaseSurfaceResources(threadRef, surface);
+      if (
+        surface.kind !== "terminal" ||
+        !terminalSurfaceIdsToRelease ||
+        terminalSurfaceIdsToRelease.has(surface.id)
+      ) {
+        releaseSurfaceResources(threadRef, surface);
+      }
     }
     const nextActiveSurface = selectActiveRightPanelSurface(
       useRightPanelStore.getState().byThreadKey,
@@ -149,18 +176,28 @@ export function useRightPanelSurfaceClose(input: {
   const closeSurfaces = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     closeAfterAgentBrowserConfirmation(toClose, () => {
-      const labels = readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
-        ? toClose.flatMap((surface) =>
-            surface.kind === "terminal" ? surface.terminalIds.map(labelFor) : [],
+      const terminalSurfaceIdsToRelease = new Set<string>();
+      const labels = toClose.flatMap((surface) => {
+        if (
+          surface.kind !== "terminal" ||
+          !readEnvironmentScope(
+            surface.actionTarget?.environmentId ?? threadRef.environmentId,
+            AuthTerminalOperateScope,
           )
-        : [];
+        ) {
+          return [];
+        }
+        terminalSurfaceIdsToRelease.add(surface.id);
+        const actionTitle = projectActionTitle(surface.actionTarget);
+        return surface.terminalIds.map((id) => actionTitle ?? labelFor(id));
+      });
       const [first, ...rest] = labels;
       if (first === undefined) {
-        finishClose(toClose);
+        finishClose(toClose, terminalSurfaceIdsToRelease);
         return;
       }
       void confirmTerminalClose([first, ...rest], view).then((confirmed) => {
-        if (confirmed) finishClose(toClose);
+        if (confirmed) finishClose(toClose, terminalSurfaceIdsToRelease);
       });
     });
   };
@@ -173,19 +210,24 @@ export function useRightPanelSurfaceClose(input: {
     }
     if (
       surface.kind !== "terminal" ||
-      !readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
+      !readEnvironmentScope(
+        surface.actionTarget?.environmentId ?? threadRef.environmentId,
+        AuthTerminalOperateScope,
+      )
     ) {
       finishClose([surface]);
       return;
     }
+    const actionTitle = projectActionTitle(surface.actionTarget);
     const otherLabels = surface.terminalIds
       .filter((terminalId) => terminalId !== surface.activeTerminalId)
-      .map(labelFor);
-    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels], view).then(
-      (confirmed) => {
-        if (confirmed) finishClose([surface]);
-      },
-    );
+      .map((id) => actionTitle ?? labelFor(id));
+    void confirmTerminalClose(
+      [actionTitle ?? labelFor(surface.activeTerminalId), ...otherLabels],
+      view,
+    ).then((confirmed) => {
+      if (confirmed) finishClose([surface]);
+    });
   });
   const closeOtherSurfaces = useStableCallback((surface: RightPanelSurface) =>
     closeSurfaces(surfaces.filter((entry) => entry.id !== surface.id)),
