@@ -11,15 +11,18 @@ import type { selectThreadTerminalUiState } from "../../terminalUiStateStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useThreadTerminalActions } from "../terminal/useThreadTerminalActions";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { projectActionTitle } from "~/lib/projectActionLabels";
 import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
   type EnvironmentId,
+  type ProjectId,
   type ProjectScript,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import { projectScriptTerminalInput } from "@t3tools/shared/projectScripts";
+import { projectActionThreadId } from "@t3tools/client-runtime/project-actions";
 import { type SetStateAction } from "react";
 import {
   isAtomCommandInterrupted,
@@ -54,11 +57,20 @@ import {
 } from "../ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { previewEnvironment } from "../../state/preview";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { readProject } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
+
+function canUsePanelTerminal(environmentId: EnvironmentId, projectId?: ProjectId) {
+  return (
+    readEnvironmentScope(environmentId, AuthTerminalOperateScope) &&
+    (projectId === undefined || readProject(scopeProjectRef(environmentId, projectId)) !== null)
+  );
+}
 
 export interface TerminalLaunchContext {
   threadId: ThreadId;
@@ -126,6 +138,9 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const storeNewTerminal = useTerminalUiStateStore((s) => s.newTerminal);
   const storeCloseTerminal = useTerminalUiStateStore((s) => s.closeTerminal);
   const terminalActions = useThreadTerminalActions(activeThreadRef);
+  const panelActionTarget =
+    activeRightPanelSurface?.kind === "terminal" ? activeRightPanelSurface.actionTarget : undefined;
+  const panelTerminalActions = useThreadTerminalActions(activeThreadRef, panelActionTarget);
 
   const activeTerminalGroup =
     terminalUiState.terminalGroups.find(
@@ -340,12 +355,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   const runShellCommandStable = useStableCallback(runShellCommand);
   const addTerminalSurface = () => {
     if (!activeThreadRef) return;
-    const launched = terminalActions.launchTerminal({
+    const launched = panelTerminalActions.launchTerminal({
       place: (terminalId) =>
-        useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId),
+        useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId, panelActionTarget),
     });
     if (!launched) return;
-    focusTerminal(activeThreadRef, launched.terminalId);
+    focusActivePanelTerminal(activeThreadRef);
     void launched.result;
   };
   const addTerminalSurfaceStable = useStableCallback(addTerminalSurface);
@@ -358,14 +373,14 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       return;
     }
     const surfaceId = activeRightPanelSurface.id;
-    const launched = terminalActions.launchTerminal({
+    const launched = panelTerminalActions.launchTerminal({
       place: (terminalId) =>
         useRightPanelStore
           .getState()
           .splitTerminal(activeThreadRef, surfaceId, terminalId, direction),
     });
     if (!launched) return;
-    focusTerminal(activeThreadRef, launched.terminalId);
+    focusActivePanelTerminal(activeThreadRef);
     void launched.result;
   };
   const splitPanelTerminalStable = useStableCallback(splitPanelTerminal);
@@ -378,18 +393,23 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     useRightPanelStore
       .getState()
       .activateTerminal(activeThreadRef, activeRightPanelSurface.id, terminalId);
-    focusTerminal(activeThreadRef, terminalId);
+    focusActivePanelTerminal(activeThreadRef);
   };
   const activatePanelTerminalStable = useStableCallback(activatePanelTerminal);
   const closePanelTerminal = (terminalId: string, target = activeThreadRef) => {
-    if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
+    if (!target) return;
     const store = useRightPanelStore.getState();
     const surface = selectThreadRightPanelState(store.byThreadKey, target).surfaces.find(
       (entry) => entry.kind === "terminal" && entry.terminalIds.includes(terminalId),
     );
-    if (!surface) return;
-    terminalActions.closeTerminalSession(terminalId, target);
-    storeCloseTerminal(target, terminalId);
+    if (surface?.kind !== "terminal") return;
+    const destination = surface.actionTarget;
+    const terminalRef = destination
+      ? { environmentId: destination.environmentId, threadId: projectActionThreadId(destination) }
+      : target;
+    if (!readEnvironmentScope(terminalRef.environmentId, AuthTerminalOperateScope)) return;
+    terminalActions.closeTerminalSession(terminalId, terminalRef);
+    if (!destination) storeCloseTerminal(target, terminalId);
     store.closeTerminal(target, surface.id, terminalId);
     focusActivePanelTerminal(target);
   };
@@ -405,10 +425,13 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   };
   const requestCloseTerminalStable = useStableCallback(requestCloseTerminal);
   const requestClosePanelTerminal = (terminalId: string) => {
-    if (!hasTerminalWriteAccess()) return;
-    const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+    if (!panelTerminalActions.canWrite()) return;
+    const label =
+      projectActionTitle(panelActionTarget) ??
+      activeTerminalLabelsById.get(terminalId) ??
+      getTerminalLabel(terminalId, m);
     void confirmTerminalClose([label], view).then((confirmed) => {
-      if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
+      if (confirmed) {
         closePanelTerminal(terminalId);
       }
     });
@@ -430,26 +453,46 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     },
     "terminal.previous": ({ terminalFocusOwner }) => {
       if (!activeThreadRef || !terminalFocusOwner) return false;
-      return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "previous");
+      return cycleThreadTerminal(
+        activeThreadRef,
+        terminalFocusOwner,
+        "previous",
+        canUsePanelTerminal,
+      );
     },
     "terminal.next": ({ terminalFocusOwner }) => {
       if (!activeThreadRef || !terminalFocusOwner) return false;
-      return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "next");
+      return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "next", canUsePanelTerminal);
     },
     "terminal.split": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (
+        terminalFocusOwner === "right-panel"
+          ? !panelTerminalActions.canWrite()
+          : !hasTerminalWriteAccess()
+      )
+        return false;
       if (terminalFocusOwner === "right-panel") return void splitPanelTerminal();
       openTerminalIfClosed();
       splitTerminal();
     },
     "terminal.splitVertical": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (
+        terminalFocusOwner === "right-panel"
+          ? !panelTerminalActions.canWrite()
+          : !hasTerminalWriteAccess()
+      )
+        return false;
       if (terminalFocusOwner === "right-panel") return void splitPanelTerminal("vertical");
       openTerminalIfClosed();
       splitTerminal("vertical");
     },
     "terminal.close": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (
+        terminalFocusOwner === "right-panel"
+          ? !panelTerminalActions.canWrite()
+          : !hasTerminalWriteAccess()
+      )
+        return false;
       if (terminalFocusOwner === "right-panel" && activeRightPanelSurface?.kind === "terminal") {
         requestClosePanelTerminal(activeRightPanelSurface.activeTerminalId);
         return;
@@ -457,7 +500,12 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       if (terminalUiState.terminalOpen) requestCloseTerminal(terminalUiState.activeTerminalId);
     },
     "terminal.new": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (
+        terminalFocusOwner === "right-panel"
+          ? !panelTerminalActions.canWrite()
+          : !hasTerminalWriteAccess()
+      )
+        return false;
       if (terminalFocusOwner === "right-panel") return void addTerminalSurface();
       openTerminalIfClosed();
       createNewTerminal();

@@ -1,4 +1,10 @@
 import {
+  projectActionThreadId,
+  type ProjectActionDestination,
+} from "@t3tools/client-runtime/project-actions";
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../state/server";
+import {
   AuthTerminalOperateScope,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
@@ -16,6 +22,7 @@ import { preloadChunk, trackRequiredChunkLoad } from "../lib/chunkReloadGuard";
 import type { TerminalContextSelection } from "../lib/terminalContext";
 import { focusActiveDrawerTerminal, focusTerminal } from "../lib/terminalFocus";
 import { cn } from "~/lib/utils";
+import { projectActionTitle } from "~/lib/projectActionLabels";
 import {
   selectThreadRightPanelState,
   useRightPanelStore,
@@ -282,10 +289,10 @@ export interface PersistentThreadTerminalPanelProps {
 
 export const PersistentThreadTerminalPanel = memo(function PersistentThreadTerminalPanel({
   visible,
-  threadRef,
+  threadRef: ownerRef,
   surface,
-  launchContext,
-  keybindings,
+  launchContext: ownerLaunchContext,
+  keybindings: ownerKeybindings,
   onAddTerminalContext,
   onSplitTerminal,
   onSplitTerminalVertical,
@@ -298,13 +305,29 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
   closeShortcutLabel,
 }: PersistentThreadTerminalPanelProps) {
   const messages = useMessages();
+  const target = surface.actionTarget;
+  const actionTitle = projectActionTitle(target);
+  const threadRef = target
+    ? { environmentId: target.environmentId, threadId: projectActionThreadId(target) }
+    : ownerRef;
+  const launchContext = target
+    ? { cwd: target.projectCwd, worktreePath: null }
+    : ownerLaunchContext;
+  const destinationConfig = useAtomValue(
+    serverEnvironment.configValueAtom(threadRef.environmentId),
+  );
+  const keybindings = target
+    ? (destinationConfig?.keybindings ?? ownerKeybindings)
+    : ownerKeybindings;
   const serverWorkspace = useThreadWorkspace(threadRef);
   const draftThread = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
-  const projectRef = serverWorkspace
-    ? scopeProjectRef(threadRef.environmentId, serverWorkspace.projectId)
-    : draftThread
-      ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
-      : null;
+  const projectRef = target
+    ? scopeProjectRef(target.environmentId, target.projectId)
+    : serverWorkspace
+      ? scopeProjectRef(threadRef.environmentId, serverWorkspace.projectId)
+      : draftThread
+        ? scopeProjectRef(draftThread.environmentId, draftThread.projectId)
+        : null;
   const project = useProject(projectRef);
   const knownTerminalSessions = useKnownTerminalSessions({
     environmentId: threadRef.environmentId,
@@ -332,7 +355,10 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
     const summary =
       knownTerminalSessions?.find((session) => session.target.terminalId === terminalId)?.state
         .summary ?? null;
-    terminalLabelsById.set(terminalId, resolveTerminalSessionLabel(terminalId, summary, messages));
+    terminalLabelsById.set(
+      terminalId,
+      actionTitle ?? resolveTerminalSessionLabel(terminalId, summary, messages),
+    );
     if (!project) continue;
     const terminalWorktreePath = resolveTerminalWorktreePath({
       launchContext,
@@ -388,9 +414,11 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
         newShortcutLabel={newShortcutLabel}
         closeShortcutLabel={closeShortcutLabel}
         onActiveTerminalChange={onActiveTerminalChange}
-        onCloseTerminal={onCloseTerminal}
+        onCloseTerminal={(terminalId) => onCloseTerminal(terminalId, ownerRef)}
         onHeightChange={() => undefined}
-        onAddTerminalContext={onAddTerminalContext}
+        onAddTerminalContext={(selection) =>
+          onAddTerminalContext(target ? { ...selection, terminalLabel: target.label } : selection)
+        }
         terminalLabelsById={terminalLabelsById}
         terminalLaunchLocationsById={terminalLaunchLocationsById}
         keybindings={keybindings}
@@ -404,7 +432,36 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
  * so this drops the ones the server stops listing, as the drawer's reconcile does.
  */
 export function RightPanelTerminalReconciler({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const metadata = useTerminalDrawerSessions(threadRef.environmentId, threadRef.threadId);
+  const surfaces = useRightPanelStore(
+    (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
+  );
+  const destinations = new Map<string, ProjectActionDestination>();
+  for (const surface of surfaces) {
+    if (surface.kind !== "terminal" || !surface.actionTarget) continue;
+    const target = surface.actionTarget;
+    destinations.set(JSON.stringify([target.environmentId, target.projectId]), target);
+  }
+  return (
+    <>
+      <ReconcileTerminalSessions threadRef={threadRef} />
+      {Array.from(destinations, ([key, destination]) => (
+        <ReconcileTerminalSessions key={key} threadRef={threadRef} destination={destination} />
+      ))}
+    </>
+  );
+}
+
+function ReconcileTerminalSessions({
+  threadRef,
+  destination,
+}: {
+  threadRef: ScopedThreadRef;
+  destination?: ProjectActionDestination;
+}) {
+  const metadata = useTerminalDrawerSessions(
+    destination?.environmentId ?? threadRef.environmentId,
+    destination ? projectActionThreadId(destination) : threadRef.threadId,
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- feeds the server's terminal list into the right panel store, which drops panel terminals it no longer lists
   useEffect(() => {
@@ -413,8 +470,9 @@ export function RightPanelTerminalReconciler({ threadRef }: { threadRef: ScopedT
       threadRef,
       metadata.sessions.map((session) => session.target.terminalId),
       metadata.snapshotId,
+      destination,
     );
-  }, [metadata, threadRef]);
+  }, [destination, metadata, threadRef]);
 
   return null;
 }

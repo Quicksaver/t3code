@@ -1,6 +1,7 @@
 import {
   type BrowserLinkTarget,
   DEFAULT_BROWSER_LINK_TARGET,
+  PROJECT_ACTION_THREAD_PREFIX,
   type PreviewError,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -50,6 +51,8 @@ const make = Effect.gen(function* () {
       : Effect.succeed<BrowserLinkTarget>("app");
 
   const open: ThreadBrowser["Service"]["open"] = Effect.fn("ThreadBrowser.open")(function* (input) {
+    // Remote project actions share a terminal namespace across chats, so no chat owns a tab.
+    if (input.threadId.startsWith(PROJECT_ACTION_THREAD_PREFIX)) return "system";
     const target = yield* linkTarget;
     if (target === "system") return target;
     // A server tab with no automation owner: every client can show it, and no agent holds it.

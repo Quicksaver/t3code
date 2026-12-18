@@ -23772,5 +23772,7 @@
   "db7510b9fd01d062": "Anulaciones",
   "4b0d04596075e4c8": "Todos los repositorios usan la cuenta predeterminada. Añade una anulación para usar otro inicio de sesión en un propietario o repositorio.",
   "1c62629150f90c20": "Todos los repositorios de este propietario",
-  "d474542c17ada902": "Añadir anulación"
+  "d474542c17ada902": "Añadir anulación",
+  "f6045ecabff04236": ["No se pudo ejecutar ", ["name"], " en ", ["environment"]],
+  "64d08d761d093356": ["Desde ", ["source"]]
 }
