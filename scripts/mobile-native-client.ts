@@ -57,12 +57,14 @@ export type ArtifactSource = "local" | "remote" | "build";
 
 /** Keep native sources stable during ensure, as with a normal build; endpoint checks reject detected edits. */
 export const ensureClient = Effect.fn("ensureClient")(function* <E, R, E2, R2>(operations: {
+  prepare?: Effect.Effect<void, E, R>;
   fingerprint: Effect.Effect<string, E, R>;
   installedBinary: Effect.Effect<string | null, E, R>;
   readRecord: Effect.Effect<NativeClientRecord | null, E, R>;
   install: (fingerprint: string) => Effect.Effect<ArtifactSource, E, R>;
   saveRecord: (record: NativeClientRecord) => Effect.Effect<void, E2, R2>;
 }) {
+  if (operations.prepare) yield* operations.prepare;
   const fingerprint = yield* operations.fingerprint;
   const status = clientStatus(
     fingerprint,
@@ -166,10 +168,15 @@ const ClientApp = Context.Reference<ClientApp>("nativeClient/App", {
   defaultValue: () => clientApps.expo,
 });
 
+export const NativeClientWorktree = Context.Reference<string | undefined>("NativeClientWorktree", {
+  defaultValue: () => undefined,
+});
 const roots = Effect.gen(function* () {
   const path = yield* Path.Path;
-  const repo = yield* path.fromFileUrl(new URL("../", import.meta.url));
-  return { repo, app: path.join(repo, (yield* ClientApp).directory) };
+  const tools = yield* path.fromFileUrl(new URL("../", import.meta.url));
+  const requested = yield* NativeClientWorktree;
+  const repo = requested === undefined ? tools : path.resolve(requested);
+  return { repo, tools, app: path.join(repo, (yield* ClientApp).directory) };
 });
 /** The savings dashboard groups by task, so each app's clients report under their own name. */
 const telemetryTask = (app: ClientApp, platform: NativePlatform, abi: string | null) =>
@@ -477,6 +484,53 @@ export const prebuildAndroid = Effect.fn("nativeClient.prebuildAndroid")(functio
   );
 });
 
+/** Normalize Windows dependency paths before capturing the compatibility fingerprint. */
+export const prepareNativeClient = Effect.fn("nativeClient.prepare")(function* (
+  platform: NativePlatform,
+  run: typeof command = command,
+) {
+  if (
+    platform !== "android" ||
+    (yield* ClientApp).name !== "expo" ||
+    (yield* HostProcess.Platform) !== "win32"
+  )
+    return;
+  const path = yield* Path.Path;
+  const { repo, tools } = yield* roots;
+  yield* run(
+    yield* HostProcess.ExecutablePath,
+    [path.join(tools, "scripts/worktree-android-dependencies.ts"), "ensure", "--worktree", repo],
+    true,
+    repo,
+  );
+});
+
+export const buildNativeClient = Effect.fn("nativeClient.buildWindows")(function* (
+  abi: string,
+  run: typeof command = command,
+) {
+  const path = yield* Path.Path;
+  const { repo, tools } = yield* roots;
+  const tracked = yield* run("git", ["ls-files", "apps/mobile/android"], false, repo);
+  if (tracked)
+    return yield* new NativeClientError({
+      message: "Native directory contains tracked files; clean prebuild would overwrite them.",
+    });
+  yield* run(
+    yield* HostProcess.ExecutablePath,
+    [
+      path.join(tools, "scripts/worktree-android-build.ts"),
+      "assemble",
+      "--worktree",
+      repo,
+      "--abi",
+      abi,
+    ],
+    true,
+    repo,
+  );
+});
+
 // R2 requires equal-sized parts and Workers cap request bodies at 100 MB.
 const partSize = 64 * 1024 * 1024;
 const RemoteCredentials = Schema.fromJsonString(
@@ -769,11 +823,18 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   const path = yield* Path.Path;
   const { repo, app } = yield* roots;
   const { artifactNames } = yield* ClientApp;
-  const tracked = yield* command("git", ["ls-files", `apps/mobile/${platform}`], false, repo);
-  if (tracked)
-    return yield* new NativeClientError({
-      message: "Native directory contains tracked files; clean prebuild would overwrite them.",
-    });
+  const windowsAndroid = platform === "android" && (yield* HostProcess.Platform) === "win32";
+  if (windowsAndroid) {
+    if (abi === null)
+      return yield* new NativeClientError({ message: "An Android build requires an ABI." });
+    yield* buildNativeClient(abi);
+  } else {
+    const tracked = yield* command("git", ["ls-files", `apps/mobile/${platform}`], false, repo);
+    if (tracked)
+      return yield* new NativeClientError({
+        message: "Native directory contains tracked files; clean prebuild would overwrite them.",
+      });
+  }
   const prebuild = command(
     "vp",
     ["exec", "expo", "prebuild", "--clean", "--platform", platform, "--no-install"],
@@ -781,14 +842,16 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   ).pipe(Effect.asVoid);
   if (platform === "ios" && !(yield* hasXcode)) return yield* buildIosOnEas(staging);
   if (platform === "android") {
-    yield* prebuildAndroid(app, prebuild);
     const android = path.join(app, "android");
-    yield* command(
-      path.join(android, (yield* HostProcess.Platform) === "win32" ? "gradlew.bat" : "gradlew"),
-      ["app:assembleDebug", `-PreactNativeArchitectures=${abi}`],
-      true,
-      android,
-    );
+    if (!windowsAndroid) {
+      yield* prebuildAndroid(app, prebuild);
+      yield* command(
+        path.join(android, "gradlew"),
+        ["app:assembleDebug", `-PreactNativeArchitectures=${abi}`],
+        true,
+        android,
+      );
+    }
     return yield* fs.copyFile(
       path.join(android, "app/build/outputs/apk/debug", artifactNames.android),
       path.join(staging, artifactNames.android),
@@ -1309,7 +1372,7 @@ const reportTelemetry = Effect.fn("nativeClient.reportTelemetry")(
  * provider, or a local device). A cache miss resolves like a local device (Blacksmith, then a
  * build here unless remote-only): the device only runs the client.
  */
-const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function* (
+export const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function* (
   home: string,
   platform: NativePlatform,
   session: string,
@@ -1320,10 +1383,6 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
   const started = yield* Clock.currentTimeMillis;
   const path = yield* Path.Path;
   const node = yield* HostProcess.ExecutablePath;
-  const agentDevice = path.join(
-    (yield* roots).repo,
-    "scripts/node_modules/agent-device/bin/agent-device.mjs",
-  );
   // agent-device scopes session ownership to the workspace (working directory) it runs in.
   const workspace = yield* HostProcess.WorkingDirectory;
   // A session behind a gateway (a device pool) is reachable only with the config that opened it.
@@ -1334,6 +1393,24 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
     ? ["AGENT_DEVICE_DAEMON_BASE_URL", "AGENT_DEVICE_DAEMON_AUTH_TOKEN", "AGENT_DEVICE_CONFIG"]
     : [];
   const deviceAbi = platform === "android" ? abi : null;
+  yield* prepareNativeClient(platform);
+  const fs = yield* FileSystem.FileSystem;
+  const { repo } = yield* roots;
+  const entrypoints = [
+    path.join(repo, "scripts/node_modules/agent-device/bin/agent-device.mjs"),
+    path.join(repo, "node_modules/agent-device/bin/agent-device.mjs"),
+  ];
+  let agentDevice: string | undefined;
+  for (const entrypoint of entrypoints) {
+    if (yield* fs.exists(entrypoint)) {
+      agentDevice = entrypoint;
+      break;
+    }
+  }
+  if (!agentDevice)
+    return yield* new NativeClientError({
+      message: `Could not find agent-device. Checked ${entrypoints.join(" and ")}.`,
+    });
   const current = yield* fingerprint(platform);
   const app = yield* ClientApp;
   const task = telemetryTask(app, platform, deviceAbi);
@@ -1426,6 +1503,7 @@ const main = Command.make(
     mode: Argument.Literals("mode", ["check", "ensure"]),
     platform: Argument.Literals("platform", ["ios", "android"]),
     device: Argument.String("device").pipe(Argument.optional),
+    worktree: Flag.String("worktree").pipe(Flag.optional, Flag.map(Option.getOrUndefined)),
     session: Flag.String("session").pipe(
       Flag.withDescription(
         "Install into this already-open agent-device session (a device pool, cloud, or remote host) instead of a local device.",
@@ -1484,6 +1562,7 @@ const main = Command.make(
       const home = environment.HOME ?? environment.USERPROFILE;
       if (!home)
         return yield* new NativeClientError({ message: "HOME or USERPROFILE must be set." });
+      yield* prepareNativeClient(platform);
       const current = yield* fingerprint(platform);
       if (Option.isSome(expectFingerprint) && expectFingerprint.value !== current)
         return yield* new NativeClientError({
@@ -1547,6 +1626,7 @@ const main = Command.make(
     let task = telemetryTask(app, platform, null);
     let savedMs = 0;
     const operations = {
+      prepare: prepareNativeClient(platform),
       fingerprint: fingerprint(platform),
       installedBinary: installedBinary(platform, device),
       readRecord: fs.readFileString(recordPath).pipe(
@@ -1572,6 +1652,7 @@ const main = Command.make(
       }),
     };
     if (mode === "check") {
+      yield* operations.prepare;
       const current = yield* operations.fingerprint;
       const status = clientStatus(
         current,
@@ -1614,7 +1695,10 @@ const main = Command.make(
     );
     yield* Console.log(yield* encodeOutput({ ...result, device, seconds }));
   }),
-).pipe(Command.provideSync(ClientApp, ({ app }) => clientApps[app]));
+).pipe(
+  Command.provideSync(ClientApp, ({ app }) => clientApps[app]),
+  Command.provideSync(NativeClientWorktree, ({ worktree }) => worktree),
+);
 
 if (import.meta.main) {
   Command.run(main, { version: "0.0.0" }).pipe(

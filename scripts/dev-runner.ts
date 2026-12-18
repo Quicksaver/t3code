@@ -25,7 +25,7 @@ import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
 import { type DevShareError, shareDevServer, unshareDevServer } from "./lib/dev-share.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
 
-Object.assign(process.env, loadRepoEnv());
+Object.assign(process.env, loadRepoEnv({ repoRoot: process.cwd() }));
 
 const BASE_SERVER_PORT = 13773;
 const BASE_WEB_PORT = 5733;
@@ -322,6 +322,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   port,
   devUrl,
 }: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+  const path = yield* Path.Path;
   const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
   const webPort = BASE_WEB_PORT + webOffset;
   const configuredBaseDir = t3Home?.trim() || undefined;
@@ -337,14 +338,25 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     VITE_DEV_SERVER_URL: devUrl?.toString() ?? `http://${DEV_WEB_LOOPBACK_HOST}:${webPort}`,
   };
 
-  const path = yield* Path.Path;
   // The server stores an explicit home's state in userdata, which for ~/.t3 is the live
   // install. Left implicit, dev state goes to ~/.t3/dev.
   const isLiveHome = resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".t3");
-  if (configuredBaseDir !== undefined && !isLiveHome) {
-    output.T3CODE_HOME = resolvedBaseDir;
+  const explicitBaseDir =
+    configuredBaseDir !== undefined && !isLiveHome ? resolvedBaseDir : undefined;
+  if (explicitBaseDir !== undefined) {
+    output.T3CODE_HOME = explicitBaseDir;
   } else {
     delete output.T3CODE_HOME;
+  }
+
+  // Worktree auth cookies share a hostname across ports and can exceed Node's default 16 KiB.
+  if (!/(?:^|\s)--max[-_]http[-_]header[-_]size(?:=|\s)/u.test(baseEnv.NODE_OPTIONS ?? "")) {
+    output.NODE_OPTIONS = `${baseEnv.NODE_OPTIONS ?? ""} --max-http-header-size=65536`.trim();
+  }
+  if (isDesktopMode && explicitBaseDir !== undefined) {
+    output.T3CODE_DESKTOP_USER_DATA_DIR = path.join(explicitBaseDir, "userdata", "electron");
+  } else {
+    delete output.T3CODE_DESKTOP_USER_DATA_DIR;
   }
 
   // Managed T3 service shells leak launcher variables that make dev servers fail version checks.
