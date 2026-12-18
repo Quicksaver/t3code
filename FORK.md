@@ -68,132 +68,135 @@ When tearing down a maintainer-owned worktree, remove its branch from the guard 
 
 **Worktree branch:** `none`
 
-The Windows and Mac databases have recorded the published fork migration IDs 1 through 171 in `effect_sql_migrations`. Preserve every published ID and migration body, including historical lineage, archive and Magi schema, when assembling main. Standalone branch migrations must not replace published main IDs. Read installed ledgers read-only and verify upgrades against isolated databases.
+Preserve every published fork migration ID and body when assembling `main`, including the historical lineage, archive and Magi schema. The table gives the assembly mapping. To determine which migrations an installation has applied, inspect its `effect_sql_migrations` ledger and schema read-only. Verify upgrades on isolated copies.
 
-The shared ledger retains the published pre-V2 tail through 68, followed by this canonical main sequence:
+The published pre-V2 sequence ends at 68. Standalone `base/fork` retains upstream IDs through 163 and runs `164_DropMagiTables.ts` last. On `main`, keep that cleanup at its published ID 95. Main ID 164 already belongs to `ThreadWorktreeLookupIndex`. Map upstream 162 and 163 to main 184 and 185 when assembling the fork.
 
-| Main ID | Name                               | Source                                                                                                       |
-| ------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| 69      | `OrchestrationV2`                  | upstream `055_OrchestrationV2.ts`                                                                            |
-| 70      | `RemoveRedundantProjectionIndexes` | upstream `056_RemoveRedundantProjectionIndexes.ts`                                                           |
-| 71      | `ThreadStorageLifecycle`           | Conversation Data Savings `064_ThreadStorageLifecycle.ts`, through published `071_ThreadStorageLifecycle.ts` |
-| 72      | `MagiV2Projections`                | Published `057_MagiProjections.ts`, representing the standalone Magi schema                                  |
-| 73      | `MagiV2ArmClearingAndParticipants` | main-only `073_MagiV2ArmClearingAndParticipants.ts`                                                          |
-| 74      | `ScheduledTaskWebhooks`            | upstream `057_ScheduledTaskWebhooks.ts`                                                                      |
-| 75      | `WebhookRelayDeliveries`           | upstream `058_WebhookRelayDeliveries.ts`                                                                     |
-| 76      | `McpAppModelContext`               | upstream `059_McpAppModelContext.ts`                                                                         |
-| 77      | `ThreadSnapshotWindowIndexes`      | upstream `060_ThreadSnapshotWindowIndexes.ts`                                                                |
-| 78      | `PullRequestReviewGuides`          | upstream `061_PullRequestReviewGuides.ts`                                                                    |
+| Main ID | Name                                      | Source                                                                                                       |
+| ------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| 69      | `OrchestrationV2`                         | upstream `055_OrchestrationV2.ts`                                                                            |
+| 70      | `RemoveRedundantProjectionIndexes`        | upstream `056_RemoveRedundantProjectionIndexes.ts`                                                           |
+| 71      | `ThreadStorageLifecycle`                  | Conversation Data Savings `064_ThreadStorageLifecycle.ts`, through published `071_ThreadStorageLifecycle.ts` |
+| 72      | `MagiV2Projections`                       | Published `057_MagiProjections.ts`, representing the standalone Magi schema                                  |
+| 73      | `MagiV2ArmClearingAndParticipants`        | main-only `073_MagiV2ArmClearingAndParticipants.ts`                                                          |
+| 74      | `ScheduledTaskWebhooks`                   | upstream `057_ScheduledTaskWebhooks.ts`                                                                      |
+| 75      | `WebhookRelayDeliveries`                  | upstream `058_WebhookRelayDeliveries.ts`                                                                     |
+| 76      | `McpAppModelContext`                      | upstream `059_McpAppModelContext.ts`                                                                         |
+| 77      | `ThreadSnapshotWindowIndexes`             | upstream `060_ThreadSnapshotWindowIndexes.ts`                                                                |
+| 78      | `PullRequestReviewGuides`                 | upstream `061_PullRequestReviewGuides.ts`                                                                    |
+| 79      | `ThreadFailureLookupIndex`                | upstream `062_ThreadFailureLookupIndex.ts`                                                                   |
+| 80      | `DropUnusedV1Projections`                 | upstream `063_DropUnusedV1Projections.ts`                                                                    |
+| 81      | `CanonicalizeThreadPullRequestLinks`      | upstream `064_CanonicalizeThreadPullRequestLinks.ts`                                                         |
+| 82      | `CodexUsageNativeTurnIndex`               | upstream `065_CodexUsageNativeTurnIndex.ts`                                                                  |
+| 83      | `RepairClientSettlementTimestamps`        | upstream `066_RepairClientSettlementTimestamps.ts`                                                           |
+| 84      | `WebhookDedupe`                           | upstream `067_WebhookDedupe.ts`                                                                              |
+| 85      | `ShellStopRequestIndex`                   | upstream `068_ShellStopRequestIndex.ts`                                                                      |
+| 86      | `MagiAgentOnly`                           | final standalone Magi cleanup                                                                                |
+| 87      | `ThreadMessageSearch`                     | upstream `069_ThreadMessageSearch.ts`                                                                        |
+| 88      | `PeerLinks`                               | upstream `070_PeerLinks.ts`                                                                                  |
+| 89      | `PeerLinkFence`                           | upstream `071_PeerLinkFence.ts`                                                                              |
+| 90      | `WaitingLinkRequestIndex`                 | upstream `072_WaitingLinkRequestIndex.ts`                                                                    |
+| 91      | `ActiveTurnItemIndexes`                   | upstream `073_ActiveTurnItemIndexes.ts`                                                                      |
+| 92      | `ExcludeAttachmentPlaceholdersFromSearch` | upstream `074_ExcludeAttachmentPlaceholdersFromSearch.ts`                                                    |
+| 93      | `SubagentDeliveryState`                   | published fork copy of upstream `075_SubagentDeliveryState.ts`                                               |
+| 94      | `ProjectionProjectsPinArchive`            | upstream `076_ProjectionProjectsPinArchive.ts`                                                               |
+| 95      | `DropMagiTables`                          | base/fork `164_DropMagiTables.ts`                                                                            |
+| 96      | `RepairBooleanSettledOverride`            | upstream `077_RepairBooleanSettledOverride.ts`                                                               |
+| 97      | `DropOrchestrationEventCorrelationIndex`  | upstream `078_DropOrchestrationEventCorrelationIndex.ts`                                                     |
+| 98      | `DelegatedRecoveryIndexes`                | upstream `079_DelegatedRecoveryIndexes.ts`                                                                   |
+| 99      | `ScheduledTaskThreadMode`                 | upstream `080_ScheduledTaskThreadMode.ts`                                                                    |
+| 100     | `ProjectionMessageSearchText`             | upstream `081_ProjectionMessageSearchText.ts`                                                                |
+| 101     | `TurnItemConversationIndex`               | upstream `082_TurnItemConversationIndex.ts`                                                                  |
+| 102     | `CommandReadIndexes`                      | upstream `083_CommandReadIndexes.ts`                                                                         |
+| 103     | `LastExecutedRunIndex`                    | upstream `084_LastExecutedRunIndex.ts`                                                                       |
+| 104     | `TurnItemCounts`                          | upstream `085_TurnItemCounts.ts`                                                                             |
+| 105     | `QueuedTurnInputIndex`                    | upstream `086_QueuedTurnInputIndex.ts`                                                                       |
+| 106     | `ProjectionProjectsCustomTitle`           | upstream `087_ProjectionProjectsCustomTitle.ts`                                                              |
+| 107     | `TurnItemTypeStatusIndex`                 | upstream `088_TurnItemTypeStatusIndex.ts`                                                                    |
+| 108     | `ShellThreadReadIndexes`                  | upstream `089_ShellThreadReadIndexes.ts`                                                                     |
+| 109     | `AuthConnectDevices`                      | upstream `090_AuthConnectDevices.ts`                                                                         |
+| 110     | `AuthConnectDeniedRequests`               | upstream `091_AuthConnectDeniedRequests.ts`                                                                  |
+| 111     | `QueuedTurnInputIndexJsonValid`           | upstream `092_QueuedTurnInputIndexJsonValid.ts`                                                              |
+| 112     | `ProviderTurnAttemptIndex`                | upstream `093_ProviderTurnAttemptIndex.ts`                                                                   |
+| 113     | `TurnItemMessageOrdinalIndex`             | upstream `094_TurnItemMessageOrdinalIndex.ts`                                                                |
+| 114     | `TurnItemInlineWorkOutput`                | upstream `095_TurnItemInlineWorkOutput.ts`                                                                   |
+| 115     | `RepairStaleTitleRegeneration`            | upstream `096_RepairStaleTitleRegeneration.ts`                                                               |
+| 116     | `IssueTrackerBindings`                    | upstream `097_IssueTrackerBindings.ts`                                                                       |
+| 117     | `ActiveShellIndexIndexes`                 | upstream `098_ActiveShellIndexIndexes.ts`                                                                    |
+| 118     | `BackgroundRecoveryIndexes`               | upstream `099_BackgroundRecoveryIndexes.ts`                                                                  |
+| 119     | `TurnStartReadIndexes`                    | upstream `100_TurnStartReadIndexes.ts`                                                                       |
+| 120     | `DelegatedTaskReadIndexes`                | upstream `101_DelegatedTaskReadIndexes.ts`                                                                   |
+| 121     | `ThreadItemCounts`                        | upstream `102_ThreadItemCounts.ts`                                                                           |
+| 122     | `IssueTrackerAdditionalScopes`            | upstream `103_IssueTrackerAdditionalScopes.ts`                                                               |
+| 123     | `ProjectionProjectsTrackedFolders`        | upstream `104_ProjectionProjectsTrackedFolders.ts`                                                           |
+| 124     | `TaskFolders`                             | upstream `105_TaskFolders.ts`                                                                                |
+| 125     | `CommandReceiptArchiveSource`             | published copy of subagent lifecycle `120_CommandReceiptArchiveSource.ts`                                    |
+| 126     | `WorktreePathKeyIndex`                    | upstream `106_WorktreePathKeyIndex.ts`                                                                       |
+| 127     | `DeferredSlashCommandIndex`               | upstream `107_DeferredSlashCommandIndex.ts`                                                                  |
+| 128     | `AgentFeedback`                           | upstream `108_AgentFeedback.ts`                                                                              |
+| 129     | `IssueTrackerAccounts`                    | upstream `109_IssueTrackerAccounts.ts`                                                                       |
+| 130     | `Workflows`                               | upstream `110_Workflows.ts`                                                                                  |
+| 131     | `SupersededRunAttemptIndex`               | upstream `111_SupersededRunAttemptIndex.ts`                                                                  |
+| 132     | `LayoutCommandApprovals`                  | upstream `112_LayoutCommandApprovals.ts`                                                                     |
+| 133     | `WorkflowSkippedRuns`                     | upstream `113_WorkflowSkippedRuns.ts`                                                                        |
+| 134     | `WorkflowRunIndexes`                      | upstream `114_WorkflowRunIndexes.ts`                                                                         |
+| 135     | `WorkflowRunTags`                         | upstream `115_WorkflowRunTags.ts`                                                                            |
+| 136     | `ForkHistoryMembership`                   | upstream `116_ForkHistoryMembership.ts`                                                                      |
+| 137     | `WorkflowMailSender`                      | upstream `117_WorkflowMailSender.ts`                                                                         |
+| 138     | `WorkflowPools`                           | upstream `118_WorkflowPools.ts`                                                                              |
+| 139     | `WorkflowRunSubject`                      | upstream `119_WorkflowRunSubject.ts`                                                                         |
+| 140     | `PeerLinkReachabilityErrors`              | upstream `120_PeerLinkReachabilityErrors.ts`                                                                 |
+| 141     | `AgentFeedbackErrorCode`                  | upstream `121_AgentFeedbackErrorCode.ts`                                                                     |
+| 142     | `WorkflowOpenedRunReceipts`               | upstream `122_WorkflowOpenedRunReceipts.ts`                                                                  |
+| 143     | `WorkflowRunTagIndex`                     | upstream `123_WorkflowRunTagIndex.ts`                                                                        |
+| 144     | `PullRequestThreadIndex`                  | upstream `124_PullRequestThreadIndex.ts`                                                                     |
+| 145     | `WorkflowRunReferenceLookup`              | upstream `125_WorkflowRunReferenceLookup.ts`                                                                 |
+| 146     | `ScheduledTaskPendingOutcome`             | upstream `126_ScheduledTaskPendingOutcome.ts`                                                                |
+| 147     | `ScheduledRunPromptIndex`                 | upstream `127_ScheduledRunPromptIndex.ts`                                                                    |
+| 148     | `RunRestartContinuationIndex`             | upstream `128_RunRestartContinuationIndex.ts`                                                                |
+| 149     | `PendingSettleScripts`                    | upstream `129_PendingSettleScripts.ts`                                                                       |
+| 150     | `CleanMessageSearchIndex`                 | upstream `130_CleanMessageSearchIndex.ts`                                                                    |
+| 151     | `WorkflowRunResultPreviews`               | upstream `131_WorkflowRunResultPreviews.ts`                                                                  |
+| 152     | `DropCommandReceiptSequenceIndex`         | upstream `132_DropCommandReceiptSequenceIndex.ts`                                                            |
+| 153     | `StripStoredToolOutputImageBytes`         | upstream `133_StripStoredToolOutputImageBytes.ts`                                                            |
+| 154     | `RefreshLinkLabelSearchText`              | upstream `134_RefreshLinkLabelSearchText.ts`                                                                 |
+| 155     | `ScheduledTaskGateScript`                 | upstream `135_ScheduledTaskGateScript.ts`                                                                    |
+| 156     | `SubagentParentIndex`                     | fork `156_SubagentParentIndex.ts`                                                                            |
+| 157     | `DropUnusedNodeAndTurnItemIndexes`        | upstream `136_DropUnusedNodeAndTurnItemIndexes.ts`                                                           |
+| 158     | `FailedCascadeIndex`                      | fork recovery lookup for exhausted subagent jobs                                                             |
+| 159     | `EffectClaimIndex`                        | upstream `137_EffectClaimIndex.ts`                                                                           |
+| 160     | `ActiveShellIndexDelegatedFrom`           | upstream `138_ActiveShellIndexDelegatedFrom.ts`                                                              |
+| 161     | `TurnItemFoldPlanningIndexes`             | upstream `139_TurnItemFoldPlanningIndexes.ts`                                                                |
+| 162     | `LimitRecoveryWakeIndex`                  | upstream `140_LimitRecoveryWakeIndex.ts`                                                                     |
+| 163     | `PendingHandoffIndex`                     | upstream `141_PendingHandoffIndex.ts`                                                                        |
+| 164     | `ThreadWorktreeLookupIndex`               | upstream `142_ThreadWorktreeLookupIndex.ts`                                                                  |
+| 165     | `IssueThreadIndex`                        | upstream `143_IssueThreadIndex.ts`                                                                           |
+| 166     | `ScheduledTaskSendMode`                   | upstream `144_ScheduledTaskSendMode.ts`                                                                      |
+| 167     | `SubagentResultTransferIndex`             | upstream `145_SubagentResultTransferIndex.ts`                                                                |
+| 168     | `EffectOutboxPruneIndex`                  | upstream `146_EffectOutboxPruneIndex.ts`                                                                     |
+| 169     | `WorkflowStepThreadIndex`                 | upstream `147_WorkflowStepThreadIndex.ts`                                                                    |
+| 170     | `HomeWidgets`                             | upstream `148_HomeWidgets.ts`                                                                                |
+| 171     | `HomeWidgetInlineWorkOutput`              | upstream `149_HomeWidgetInlineWorkOutput.ts`                                                                 |
+| 172     | `ActiveThreadGroupIndex`                  | upstream `150_ActiveThreadGroupIndex.ts`                                                                     |
+| 173     | `WebhookTaskDueIndex`                     | upstream `151_WebhookTaskDueIndex.ts`                                                                        |
+| 174     | `GuestShareLookupIndex`                   | upstream `152_GuestShareLookupIndex.ts`                                                                      |
+| 175     | `RunUpdatedEventIndex`                    | upstream `153_RunUpdatedEventIndex.ts`                                                                       |
+| 176     | `WorkflowRunsByWorkflowIndex`             | upstream `154_WorkflowRunsByWorkflowIndex.ts`                                                                |
+| 177     | `WorkflowExpiryIndexes`                   | upstream `155_WorkflowExpiryIndexes.ts`                                                                      |
+| 178     | `WorkflowRunningStepIndex`                | upstream `156_WorkflowRunningStepIndex.ts`                                                                   |
+| 179     | `FreshContextRunIndex`                    | upstream `157_FreshContextRunIndex.ts`                                                                       |
+| 180     | `WorkflowRunsParentWaitIndex`             | upstream `158_WorkflowRunsParentWaitIndex.ts`                                                                |
+| 181     | `LiveRunForkIndex`                        | upstream `159_LiveRunForkIndex.ts`                                                                           |
+| 182     | `ProjectSettledThreadsIndex`              | upstream `160_ProjectSettledThreadsIndex.ts`                                                                 |
+| 183     | `TimelineHistoryReadIndexes`              | upstream `161_TimelineHistoryReadIndexes.ts`                                                                 |
+| 184     | `LegacyCommandReceiptsIndex`              | upstream `162_LegacyCommandReceiptsIndex.ts`                                                                 |
+| 185     | `ThreadMessageCjkSearch`                  | upstream `163_ThreadMessageCjkSearch.ts`                                                                     |
 
-| 79 | `ThreadFailureLookupIndex` | upstream `062_ThreadFailureLookupIndex.ts` |
-| 80 | `DropUnusedV1Projections` | upstream `063_DropUnusedV1Projections.ts` |
-| 81 | `CanonicalizeThreadPullRequestLinks` | upstream `064_CanonicalizeThreadPullRequestLinks.ts` |
-| 82 | `CodexUsageNativeTurnIndex` | upstream `065_CodexUsageNativeTurnIndex.ts` |
-| 83 | `RepairClientSettlementTimestamps` | upstream `066_RepairClientSettlementTimestamps.ts` |
-| 84 | `WebhookDedupe` | upstream `067_WebhookDedupe.ts` |
-| 85 | `ShellStopRequestIndex` | upstream `068_ShellStopRequestIndex.ts` |
-| 86 | `MagiAgentOnly` | final standalone Magi cleanup |
-| 87 | `ThreadMessageSearch` | upstream `069_ThreadMessageSearch.ts` |
-| 88 | `PeerLinks` | upstream `070_PeerLinks.ts` |
-| 89 | `PeerLinkFence` | upstream `071_PeerLinkFence.ts` |
-| 90 | `WaitingLinkRequestIndex` | upstream `072_WaitingLinkRequestIndex.ts` |
-| 91 | `ActiveTurnItemIndexes` | upstream `073_ActiveTurnItemIndexes.ts` |
-| 92 | `ExcludeAttachmentPlaceholdersFromSearch` | upstream `074_ExcludeAttachmentPlaceholdersFromSearch.ts` |
-| 93 | `SubagentDeliveryState` | published fork copy of upstream `075_SubagentDeliveryState.ts` |
-| 94 | `ProjectionProjectsPinArchive` | upstream `076_ProjectionProjectsPinArchive.ts` |
-| 95 | `DropMagiTables` | base/fork `164_DropMagiTables.ts` |
-| 96 | `RepairBooleanSettledOverride` | upstream `077_RepairBooleanSettledOverride.ts` |
-| 97 | `DropOrchestrationEventCorrelationIndex` | upstream `078_DropOrchestrationEventCorrelationIndex.ts` |
-| 98 | `DelegatedRecoveryIndexes` | upstream `079_DelegatedRecoveryIndexes.ts` |
-| 99 | `ScheduledTaskThreadMode` | upstream `080_ScheduledTaskThreadMode.ts` |
-| 100 | `ProjectionMessageSearchText` | upstream `081_ProjectionMessageSearchText.ts` |
-| 101 | `TurnItemConversationIndex` | upstream `082_TurnItemConversationIndex.ts` |
-| 102 | `CommandReadIndexes` | upstream `083_CommandReadIndexes.ts` |
-| 103 | `LastExecutedRunIndex` | upstream `084_LastExecutedRunIndex.ts` |
-| 104 | `TurnItemCounts` | upstream `085_TurnItemCounts.ts` |
-| 105 | `QueuedTurnInputIndex` | upstream `086_QueuedTurnInputIndex.ts` |
-| 106 | `ProjectionProjectsCustomTitle` | upstream `087_ProjectionProjectsCustomTitle.ts` |
-| 107 | `TurnItemTypeStatusIndex` | upstream `088_TurnItemTypeStatusIndex.ts` |
-| 108 | `ShellThreadReadIndexes` | upstream `089_ShellThreadReadIndexes.ts` |
-| 109 | `AuthConnectDevices` | upstream `090_AuthConnectDevices.ts` |
-| 110 | `AuthConnectDeniedRequests` | upstream `091_AuthConnectDeniedRequests.ts` |
-| 111 | `QueuedTurnInputIndexJsonValid` | upstream `092_QueuedTurnInputIndexJsonValid.ts` |
-| 112 | `ProviderTurnAttemptIndex` | upstream `093_ProviderTurnAttemptIndex.ts` |
-| 113 | `TurnItemMessageOrdinalIndex` | upstream `094_TurnItemMessageOrdinalIndex.ts` |
-| 114 | `TurnItemInlineWorkOutput` | upstream `095_TurnItemInlineWorkOutput.ts` |
-| 115 | `RepairStaleTitleRegeneration` | upstream `096_RepairStaleTitleRegeneration.ts` |
-| 116 | `IssueTrackerBindings` | upstream `097_IssueTrackerBindings.ts` |
-| 117 | `ActiveShellIndexIndexes` | upstream `098_ActiveShellIndexIndexes.ts` |
-| 118 | `BackgroundRecoveryIndexes` | upstream `099_BackgroundRecoveryIndexes.ts` |
-| 119 | `TurnStartReadIndexes` | upstream `100_TurnStartReadIndexes.ts` |
-| 120 | `DelegatedTaskReadIndexes` | upstream `101_DelegatedTaskReadIndexes.ts` |
-| 121 | `ThreadItemCounts` | upstream `102_ThreadItemCounts.ts` |
-| 122 | `IssueTrackerAdditionalScopes` | upstream `103_IssueTrackerAdditionalScopes.ts` |
-| 123 | `ProjectionProjectsTrackedFolders` | upstream `104_ProjectionProjectsTrackedFolders.ts` |
-| 124 | `TaskFolders` | upstream `105_TaskFolders.ts` |
-| 125 | `CommandReceiptArchiveSource` | published copy of subagent lifecycle `120_CommandReceiptArchiveSource.ts` |
-| 126 | `WorktreePathKeyIndex` | upstream `106_WorktreePathKeyIndex.ts` |
-| 127 | `DeferredSlashCommandIndex` | upstream `107_DeferredSlashCommandIndex.ts` |
-| 128 | `AgentFeedback` | upstream `108_AgentFeedback.ts` |
-| 129 | `IssueTrackerAccounts` | upstream `109_IssueTrackerAccounts.ts` |
-| 130 | `Workflows` | upstream `110_Workflows.ts` |
-| 131 | `SupersededRunAttemptIndex` | upstream `111_SupersededRunAttemptIndex.ts` |
-| 132 | `LayoutCommandApprovals` | upstream `112_LayoutCommandApprovals.ts` |
-| 133 | `WorkflowSkippedRuns` | upstream `113_WorkflowSkippedRuns.ts` |
-| 134 | `WorkflowRunIndexes` | upstream `114_WorkflowRunIndexes.ts` |
-| 135 | `WorkflowRunTags` | upstream `115_WorkflowRunTags.ts` |
-| 136 | `ForkHistoryMembership` | upstream `116_ForkHistoryMembership.ts` |
-| 137 | `WorkflowMailSender` | upstream `117_WorkflowMailSender.ts` |
-| 138 | `WorkflowPools` | upstream `118_WorkflowPools.ts` |
-| 139 | `WorkflowRunSubject` | upstream `119_WorkflowRunSubject.ts` |
-| 140 | `PeerLinkReachabilityErrors` | upstream `120_PeerLinkReachabilityErrors.ts` |
-| 141 | `AgentFeedbackErrorCode` | upstream `121_AgentFeedbackErrorCode.ts` |
-| 142 | `WorkflowOpenedRunReceipts` | upstream `122_WorkflowOpenedRunReceipts.ts` |
-| 143 | `WorkflowRunTagIndex` | upstream `123_WorkflowRunTagIndex.ts` |
-| 144 | `PullRequestThreadIndex` | upstream `124_PullRequestThreadIndex.ts` |
-| 145 | `WorkflowRunReferenceLookup` | upstream `125_WorkflowRunReferenceLookup.ts` |
-| 146 | `ScheduledTaskPendingOutcome` | upstream `126_ScheduledTaskPendingOutcome.ts` |
-| 147 | `ScheduledRunPromptIndex` | upstream `127_ScheduledRunPromptIndex.ts` |
-| 148 | `RunRestartContinuationIndex` | upstream `128_RunRestartContinuationIndex.ts` |
-| 149 | `PendingSettleScripts` | upstream `129_PendingSettleScripts.ts` |
-| 150 | `CleanMessageSearchIndex` | upstream `130_CleanMessageSearchIndex.ts` |
-| 151 | `WorkflowRunResultPreviews` | upstream `131_WorkflowRunResultPreviews.ts` |
-| 152 | `DropCommandReceiptSequenceIndex` | upstream `132_DropCommandReceiptSequenceIndex.ts` |
-| 153 | `StripStoredToolOutputImageBytes` | upstream `133_StripStoredToolOutputImageBytes.ts` |
-| 154 | `RefreshLinkLabelSearchText` | upstream `134_RefreshLinkLabelSearchText.ts` |
-| 155 | `ScheduledTaskGateScript` | upstream `135_ScheduledTaskGateScript.ts` |
-| 156 | `SubagentParentIndex` | fork `156_SubagentParentIndex.ts` |
-| 157 | `DropUnusedNodeAndTurnItemIndexes` | upstream `136_DropUnusedNodeAndTurnItemIndexes.ts` |
-| 158 | `FailedCascadeIndex` | fork recovery lookup for exhausted subagent jobs |
-| 159 | `EffectClaimIndex` | upstream `137_EffectClaimIndex.ts` |
-| 160 | `ActiveShellIndexDelegatedFrom` | upstream `138_ActiveShellIndexDelegatedFrom.ts` |
-| 161 | `TurnItemFoldPlanningIndexes` | upstream `139_TurnItemFoldPlanningIndexes.ts` |
-| 162 | `LimitRecoveryWakeIndex` | upstream `140_LimitRecoveryWakeIndex.ts` |
-| 163 | `PendingHandoffIndex` | upstream `141_PendingHandoffIndex.ts` |
-| 164 | `ThreadWorktreeLookupIndex` | upstream `142_ThreadWorktreeLookupIndex.ts` |
-| 165 | `IssueThreadIndex` | upstream `143_IssueThreadIndex.ts` |
-| 166 | `ScheduledTaskSendMode` | upstream `144_ScheduledTaskSendMode.ts` |
-| 167 | `SubagentResultTransferIndex` | upstream `145_SubagentResultTransferIndex.ts` |
-| 168 | `EffectOutboxPruneIndex` | upstream `146_EffectOutboxPruneIndex.ts` |
-| 169 | `WorkflowStepThreadIndex` | upstream `147_WorkflowStepThreadIndex.ts` |
-| 170 | `HomeWidgets` | upstream `148_HomeWidgets.ts` |
-| 171 | `HomeWidgetInlineWorkOutput` | upstream `149_HomeWidgetInlineWorkOutput.ts` |
-| 172 | `ActiveThreadGroupIndex` | upstream `150_ActiveThreadGroupIndex.ts` |
-| 173 | `WebhookTaskDueIndex` | upstream `151_WebhookTaskDueIndex.ts` |
-| 174 | `GuestShareLookupIndex` | upstream `152_GuestShareLookupIndex.ts` |
-| 175 | `RunUpdatedEventIndex` | upstream `153_RunUpdatedEventIndex.ts` |
-| 176 | `WorkflowRunsByWorkflowIndex` | upstream `154_WorkflowRunsByWorkflowIndex.ts` |
-| 177 | `WorkflowExpiryIndexes` | upstream `155_WorkflowExpiryIndexes.ts` |
-| 178 | `WorkflowRunningStepIndex` | upstream `156_WorkflowRunningStepIndex.ts` |
-| 179 | `FreshContextRunIndex` | upstream `157_FreshContextRunIndex.ts` |
-| 180 | `WorkflowRunsParentWaitIndex` | upstream `158_WorkflowRunsParentWaitIndex.ts` |
-| 181 | `LiveRunForkIndex` | upstream `159_LiveRunForkIndex.ts` |
-| 182 | `ProjectSettledThreadsIndex` | upstream `160_ProjectSettledThreadsIndex.ts` |
-| 183 | `TimelineHistoryReadIndexes` | upstream `161_TimelineHistoryReadIndexes.ts` |
+On assembled `main`, `apps/server/src/persistence/Migrations.ts` lazily imports the source files under these IDs. Upstream ledger entries relocate to their canonical main IDs with their timestamps and existing schema work preserved. The normalizer removes exact divergent upstream markers, replays missing fork migrations in order, and records relocated markers in one transaction. Upstream preview ledgers are reconciled before that normalization. The startup guard refuses missing or mismatched V2 migrations instead of silently skipping schema.
 
-`apps/server/src/persistence/Migrations.ts` lazily imports the source files under these IDs. Upstream ledger entries relocate to their canonical main IDs with their timestamps and existing schema work preserved. The normalizer removes exact divergent upstream markers, replays missing fork migrations in order, and records relocated markers in one transaction. Upstream preview ledgers are reconciled before that normalization. The startup guard refuses missing or mismatched V2 migrations instead of silently skipping schema.
+Published IDs include cold storage at 71, Magi schema at 72 and 73, agent cleanup at 86, table cleanup at 95 and boolean-settlement repair at 96. Upstream migration 86 (main 105) now guards the index with `json_valid`. Upstream 92 (main 111) repairs databases that ran the unguarded version. Keep those IDs in the regression test. Upstream 137–163 map to main 159–185 after the published cascade index. Use the relocated IDs for long-running migration warnings, including 161 for the turn item indexes, 171 for inline widget output, 175 for run updates, 183 for timeline history and 185 for CJK message search.
 
-Cold storage is already published at main 71, Magi schema at 72 and 73, agent cleanup at 86, table cleanup at 95 and boolean-settlement repair at 96. Upstream migration 80 appends at main 99. Upstream 81–89 append at main 100–108 and upstream 90–92 at main 109–111, preserving the installed tail through 108. Upstream later added a `json_valid` guard to its migration 86 (main 105) and re-guards databases that ran the unguarded index with its migration 92 (main 111); its regression test runs at those main IDs. Upstream 93–105 map to main 112–124. Upstream 106–118 append at main 126–138, after the published receipt migration. Upstream 119 maps to 139. Upstream 120–135 append at 140–155, preserving the installed tail through 139. Upstream 136 maps to main 157. Upstream 137–161 map to main 159–183 after the published cascade index. Long-running migration warnings use the relocated IDs, including 161 for the turn item indexes, 171 for inline widget output, 175 for run updates and 183 for timeline history. Read-only preflight validates the matching upstream or fork ledger before opening a writer and rejects unknown newer migrations. Startup reports progress while applying pending migrations. The frozen historical prompt helper uses Effect's Digest service while preserving its SHA-256 output. No published fork SQL body changes. Tests cover fresh databases, the published 171 upgrade, complete upstream 161 relocation, previews, rollback and repeated startup. `seedUpstreamLedger` prepares actual upstream schemas and ledgers for those controls. The npm launcher reads canonical IDs from the migration registry, since historical source filenames do not represent the published fork ledger.
+Read-only preflight validates the matching upstream or fork ledger before opening a writer and rejects unknown newer migrations. Startup reports progress while applying pending migrations. The frozen historical prompt helper uses Effect's Digest service while preserving its SHA-256 output. No published fork SQL body changes. Verify fresh databases, the published 171 upgrade, relocation through upstream 163, previews, rollback and repeated startup. `seedUpstreamLedger` prepares actual upstream schemas and ledgers for those controls. The npm launcher reads canonical IDs from the migration registry, since historical source filenames do not represent the published fork ledger.
 
 ## Installed Profile Startup Compatibility
 
@@ -475,6 +478,8 @@ scripts/install-desktop-dmg-from-t3.zsh
 ```
 
 The macOS `dist:desktop:dmg` commands use `--local-signing` to sign the application and its helpers with an Apple Development certificate during packaging, before creating the DMG and updater ZIP. The build selects the sole valid Apple Development identity, or the exact certificate SHA-1 specified by `T3CODE_MACOS_SIGNING_IDENTITY` in the environment or root `.env`. Missing or ambiguous identities fail the build. Keep that identity consistent across builds so macOS retains Keychain and protected-folder permissions. These local builds do not require notarization or the release passkey provisioning profile; the separate `--signed` release pipeline and Windows builds retain their existing behavior. An SSH session may be unable to access the login keychain even when the same signing operation works in the logged-in macOS session.
+
+Local signing preserves upstream’s macOS update packaging. The build unpacks matching Office fonts and engines into separate ZIP entries, pins asset timestamps and uses UTC so the updater can reuse unchanged assets. The macOS after-pack hook also prepares the server compile cache.
 
 The macOS handoff selects the newest arm64 DMG under `release`, launches a separately titled Terminal tab, and mounts the image read-only in a task-owned temporary directory. Before quitting the installed app, it requires a valid certificate signature and checks compatibility with an existing certificate-signed installation. It replaces only `/Applications/T3 Code (Alpha).app`, preserves and verifies the build's signature, detaches the image, relaunches the app, and closes the owned Terminal window. It never repairs or ad-hoc signs an application. Moving from the previous ad-hoc builds may require one final authorization round. Stale mount cleanup is limited to the script's `t3-code-dmg.*` temporary directories.
 
@@ -963,7 +968,7 @@ The shared panel renderer supplies the docked Version Control surface and uses t
 
 **Worktree branch:** `none`
 
-Magi weighted consensus no longer has fork code. It runs entirely as the `$magi` skill system in `~/.codex/skills` (`magi`, `magi-arbitrator-*`, `magi-config-*` and the `personality-*` lenses), whose `scripts/magi.ts` keeps each run in a per-machine store and dispatches participants as ordinary T3 delegated tasks. With its branch retired, keep registering the published Magi migrations when assembling main, with bodies taken from the previous main tip: IDs 72 `MagiV2Projections`, 73 `MagiV2ArmClearingAndParticipants` and 86 `MagiAgentOnly`, as listed under Published Database Compatibility. Installed ledgers already record them, and fresh databases still need the same sequence. Base/fork's `164_DropMagiTables.ts` follows upstream migration 163 `ThreadMessageCjkSearch` in this standalone branch and removes those tables. Its published assembled-main ID remains 95. Migration 86 keeps its published prompt conversion in `Migrations/magiArbitratorPrompt.ts`, including the frozen default text, so replay does not depend on the retired Magi runtime or current contracts.
+Magi weighted consensus no longer has fork code. It runs entirely as the `$magi` skill system in `~/.codex/skills` (`magi`, `magi-arbitrator-*`, `magi-config-*` and the `personality-*` lenses), whose `scripts/magi.ts` keeps each run in a per-machine store and dispatches participants as ordinary T3 delegated tasks. With its branch retired, keep registering the published Magi migrations when assembling main, with bodies taken from the previous main tip: IDs 72 `MagiV2Projections`, 73 `MagiV2ArmClearingAndParticipants` and 86 `MagiAgentOnly`, as listed under Published Database Compatibility. Fresh databases replay the same sequence. Standalone `base/fork` runs `164_DropMagiTables.ts` after upstream 163 `ThreadMessageCjkSearch`. The cleanup keeps its published ID 95 on assembled `main`. Migration 86 keeps its published prompt conversion in `Migrations/magiArbitratorPrompt.ts`, including the frozen default text, so replay does not depend on the retired Magi runtime or current contracts.
 
 After every upstream update, recheck that system for incompatibilities or stale instructions introduced by the update: `orchestrator_capabilities` targets and options, async `delegate_task` dispatch and completion waking, fresh delegates for each review and confirming turn with prior findings and objections carried in the brief, and participants' ability to run `magi.ts respond` and write its run directory. Adjust the skills or the script in `~/.codex` when any of these changed.
 
