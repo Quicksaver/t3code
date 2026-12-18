@@ -35,6 +35,7 @@ import { createCommandPermissions } from "../../src/state/commandPermissions.ts"
 import type { EnvironmentProject } from "../../src/state/models.ts";
 import { createPeerLinkEnvironmentAtoms } from "../../src/state/peerLinks.ts";
 import { createProjectEnvironmentAtoms } from "../../src/state/projectCommands.ts";
+import { createEnvironmentRpcCommand } from "../../src/state/runtime.ts";
 import { createEnvironmentSessionAtoms } from "../../src/state/session.ts";
 import type { FakeHost, FakeHostOptions, FakeSessionOverride } from "../FakeHost.ts";
 import { Client, Host, doStep, expectStep } from "./Actors.ts";
@@ -229,6 +230,37 @@ const assertPermission = Effect.fn("CommandsStory.assertPermission")(function* (
 });
 
 export const Commands = {
+  expectPanelStage: (hostRef: HostRef, allowed: boolean): StoryStep =>
+    check(`panel staging on ${hostRef.environmentId} settles after authorization`, (state, ctx) =>
+      Effect.gen(function* () {
+        const settled: string[] = [];
+        let requests = 0;
+        state.host(hostRef).setRpcHandler(WS_METHODS.vcsPanelStageFiles, ({ socket, request }) =>
+          Effect.sync(() => {
+            requests++;
+            socket.sendExitSuccess(request.id);
+          }),
+        );
+        const command = createEnvironmentRpcCommand(ctx.runtime.atomRuntime, {
+          label: "test.panel.stage",
+          tag: WS_METHODS.vcsPanelStageFiles,
+          onSettled: (_, __, exit) =>
+            Effect.sync(() => {
+              settled.push(exit._tag);
+            }),
+        });
+        const result = yield* Effect.exit(
+          command.run(state.atomRegistry, {
+            environmentId: hostRef.environmentId,
+            input: { cwd: "/repo", paths: ["file.ts"] },
+          }),
+        );
+        expect(result._tag).toBe(allowed ? "Success" : "Failure");
+        expect(settled).toEqual([result._tag]);
+        expect(requests).toBe(allowed ? 1 : 0);
+      }),
+    ),
+
   host: (id: string, extra?: Partial<FakeHostOptions>): HostRef =>
     Host.define(id, { label: id, httpBaseUrl: `https://${id}.example.test`, ...extra }),
 

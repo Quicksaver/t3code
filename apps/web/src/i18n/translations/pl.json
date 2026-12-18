@@ -25475,5 +25475,288 @@
   "db7510b9fd01d062": "Nadpisania",
   "4b0d04596075e4c8": "Każde repozytorium używa konta domyślnego. Dodaj nadpisanie, aby użyć innego loginu dla właściciela lub repozytorium.",
   "1c62629150f90c20": "Wszystkie repozytoria tego właściciela",
-  "d474542c17ada902": "Dodaj nadpisanie"
+  "d474542c17ada902": "Dodaj nadpisanie",
+  "befc37ad011f39e4": "Nie udało się zaktualizować danych kontroli wersji wątku.",
+  "f60f44568883f44e": "Opcje zmian",
+  "975ab20a05f5a047": "Kontrola wersji",
+  "c2a371ccc0795ecc": "Panel Kontrola wersji jest dostępny tylko dla projektów otwartych w repozytorium Git.",
+  "e5aaf75ebe16dc5c": "Wczytywanie stanu repozytorium…",
+  "d5c92819f01d22c2": "Stan kontroli wersji jest niedostępny.",
+  "028615404b54f9dc": "Kontrola wersji jest niedostępna.",
+  "2aeb7ab11095e015": "Synchronizacja stanu nie powiodła się. Wyświetlono ostatni wczytany stan repozytorium.",
+  "cef715f7071bed28": "Zmniejsz interwał pobierania ze wszystkich repozytoriów zdalnych",
+  "c955ee0d80c3988d": "Interwał pobierania ze wszystkich repozytoriów zdalnych w sekundach",
+  "01551b2cf9a3506a": "Zwiększ interwał pobierania ze wszystkich repozytoriów zdalnych",
+  "2049ff602b7599b0": "Interwał pobierania ze wszystkich repozytoriów zdalnych w panelu Kontrola wersji",
+  "b455670db590757e": "Odświeżaj wszystkie zdalne repozytoria widoczne w otwartym panelu Kontrola wersji.",
+  "e58ab1609e4d9083": "Interwał pobierania ze wszystkich repozytoriów zdalnych w panelu Kontrola wersji",
+  "0b320eb8002c7be2": "Awatary autorów commitów",
+  "c09ad17dbd43df3b": "Zresetuj ustawienie awatarów autorów commitów",
+  "aa7f806a4d1e6b72": "Pokaż awatary autorów commitów",
+  "756dd22477c9839f": "Wczytywanie przerwane.",
+  "3237d0fc9d3e5be1": "Nie udało się wczytać plików z commita.",
+  "d38b9a86c60912f6": "Wczytywanie plików…",
+  "26ab3da8ceafd134": [
+    "Zresetować gałąź ",
+    ["branch"],
+    " do stanu gałęzi śledzonej? Niezatwierdzone zmiany i lokalne commity zostaną odrzucone."
+  ],
+  "6de6a79c47e01bcc": [
+    "Zresetować gałąź ",
+    ["branch"],
+    " do stanu gałęzi śledzonej? Lokalne commity tej gałęzi zostaną odrzucone."
+  ],
+  "f6846440e0875e4e": [
+    "Wymusić wysłanie gałęzi ",
+    ["branch"],
+    "? Twoje lokalne commity zastąpią zdalną gałąź."
+  ],
+  "c53e973c843b20e7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minutę temu"],
+        "few": [["count"], " minuty temu"],
+        "many": [["count"], " minut temu"],
+        "other": [["count"], " minuty temu"]
+      }
+    ]
+  ],
+  "2464b007be71f8d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę temu"],
+        "few": [["count"], " godziny temu"],
+        "many": [["count"], " godzin temu"],
+        "other": [["count"], " godziny temu"]
+      }
+    ]
+  ],
+  "94462360aca2f916": "wczoraj",
+  "ca4299a727540260": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dzień temu"],
+        "other": [["count"], " dni temu"]
+      }
+    ]
+  ],
+  "de06f37e70f22c35": "w zeszłym tygodniu",
+  "90234812cdb0b897": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tydzień temu"],
+        "few": [["count"], " tygodnie temu"],
+        "many": [["count"], " tygodni temu"],
+        "other": [["count"], " tygodnia temu"]
+      }
+    ]
+  ],
+  "35f4fa2dd8abd7b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " miesiąc temu"],
+        "few": [["count"], " miesiące temu"],
+        "many": [["count"], " miesięcy temu"],
+        "other": [["count"], " miesiąca temu"]
+      }
+    ]
+  ],
+  "98bba924ffa5c9b8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rok temu"],
+        "few": [["count"], " lata temu"],
+        "many": [["count"], " lat temu"],
+        "other": [["count"], " roku temu"]
+      }
+    ]
+  ],
+  "dd812e17eaade797": "Brak commitów.",
+  "ad505eee82389e65": "lokalna",
+  "5cd89cfd9ef6a613": "Wczytywanie…",
+  "42b176342d089726": [["error"], " Przytrzymaj Shift i kliknij Usuń, aby wymusić usunięcie."],
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "few": [["count"], " commity"],
+        "many": [["count"], " commitów"],
+        "other": [["count"], " commita"]
+      }
+    ]
+  ],
+  "14dfee689041743d": "Opublikuj. Przytrzymaj Shift, aby wymusić.",
+  "f37f4b0c7ce1d8ef": "Pobierz i zaktualizuj. Shift: zresetuj. Option: tylko pobierz.",
+  "410ec737da358a0b": "Wyślij. Przytrzymaj Shift, aby wymusić.",
+  "5fa556707c8d2783": "Synchronizuj mimo rozbieżności",
+  "39b05ba1f3c7555e": "Pobierz",
+  "499f5e0160bec5ab": "Bieżąca gałąź",
+  "35aeafc51ae40ad1": "Gałąź domyślna",
+  "12d0f1579b612103": "Gałąź śledzona",
+  "dba9c00ab2c89e1a": "Nieznany autor",
+  "7ebccea8a9830127": ["Awatar autora ", ["author"]],
+  "b25c9bcc227cbaae": "Awatar autora",
+  "42cfb1de6dea2386": "Zsynchronizowana z gałęzią śledzoną",
+  "d2b077a97aa98419": "Nieznany czas",
+  "2f0245822c7b5b3c": "Poprzednia nazwa",
+  "ebcf64ae06382a2d": "Otwórz w VS Code",
+  "44f03c8aad923a65": "Odwołanie",
+  "6937624a3afa6ea8": "Drzewo robocze",
+  "5a0e979da96025f6": "Powiązane drzewo robocze",
+  "289d7d36f00a905c": "Odwołanie",
+  "3c4b3eab7e3afac5": "Stosowanie",
+  "dcbd66d29fd4d42b": "Stosowanie i usuwanie zmian ze schowka",
+  "e682c151a657654e": "Usuwanie",
+  "38e414b095e2af25": ["Wczytaj ", ["loadCount"], " z pozostałych ", ["remaining"]],
+  "6a394f4e6319bd6a": "Brak różnic.",
+  "5d7648febc8a7f40": "Brak błędu do skopiowania.",
+  "adcc926f03a30925": ["Utwórz gałąź na podstawie commita ", ["sha"], "."],
+  "721cf8d1f40b21cd": "Utwórz gałąź na podstawie tego commita.",
+  "0c004d986035b714": "Nazwa gałęzi",
+  "4ee01e30a133073e": ["Wybierz zdalne repozytorium do śledzenia przez gałąź ", ["branch"], "."],
+  "13e5d206a9c3538b": "Wybierz zdalne repozytorium do śledzenia przez tę gałąź.",
+  "6ed7cb6d0bf54e01": "Brak adresu URL do pobierania",
+  "6cfd5592c2c6adef": ["Wybierz odwołanie do porównania z gałęzią ", ["branch"]],
+  "a44f85e240e235c4": "Wybierz odwołanie do porównania z tą gałęzią",
+  "40e6defd2e727836": "Wybierz odwołanie",
+  "1e78a36d148272fc": [
+    "Wybierz sposób uzgodnienia lokalnych i śledzonych commitów dla gałęzi ",
+    ["branch"],
+    "."
+  ],
+  "d898c7ef50e9058b": "Wybierz sposób uzgodnienia lokalnych i śledzonych commitów dla tej gałęzi.",
+  "d7c3780e2b2a2961": "Opis commita (opcjonalnie)",
+  "2695e7cb37b5d68e": "Schowaj wybrane zmiany",
+  "c10088650f71f98b": "Opis zmian w schowku (opcjonalnie)",
+  "4125a3ad55d1b013": "Pobieranie",
+  "bfefdc1a32977320": "Wycofaj commit",
+  "69853ccfe76cb987": "Przenieś bieżącą gałąź na wskazany commit (rebase)",
+  "4d530ca9d02061b5": "Przełącz w trybie odłączonej głowy (detached HEAD)",
+  "630f5f53d134fdc5": "Utwórz gałąź z commita",
+  "b0a60b8d96c6feba": "Kopiuj SHA",
+  "057fc8b6b97bc480": "Brak zmian w plikach.",
+  "3e629b4c5ff174a5": ["względem ", ["ref"]],
+  "54d4b8320cdf9e40": "Wybierz podstawę porównania",
+  "85496d2818ff8151": [["count"], " z przodu"],
+  "dbce9fb815c87795": [["count"], " w tyle"],
+  "297f415036fbc412": "Historia",
+  "9cfe03294a670a25": "Brak zmian.",
+  "960523a9dcf0cff1": "Przełącz",
+  "e16cd3fc4dd22980": "Cofnij najnowszy commit",
+  "dc10a97b01a30825": "Scal gałąź z bieżącą gałęzią",
+  "57ba04310f949d1a": "Przenieś bieżącą gałąź na wskazaną gałąź (rebase)",
+  "16269fd6551b6929": "Konflikt",
+  "468abaa7eb0bb12f": "Rozbieżne",
+  "2c05c97bdfc893de": "Z przodu i w tyle",
+  "80fa3742539617b7": "W tyle",
+  "9dc149e3010063ef": "Z przodu",
+  "8b5eb9c6ed9d3aa5": "Nieopublikowana",
+  "ce48e2d8ad47f62d": "Usuń gałąź. Przytrzymaj Shift, aby wymusić.",
+  "6451f81a6540e321": ["Usunąć ", ["ref"], " ze schowka?"],
+  "ee314ea448cb74a1": "Zastosuj zmiany ze schowka",
+  "22bd49fad45ccfbe": "Zastosuj i usuń zmiany ze schowka",
+  "9891f310b3767113": "Usuń zmiany ze schowka",
+  "683da0ca233531c9": "Kopiuj nazwę wpisu schowka",
+  "3f5e39d6d8dc6cf4": "Gałąź schowka jest niedostępna.",
+  "55918d02bf038b67": "Zmiany w schowku",
+  "615cb7a87965ba85": "Odznacz wszystkie pliki",
+  "251cb6e75ce5e828": "Zaznacz wszystkie pliki",
+  "64b15a5138891c0a": ["Wybrano ", ["selected"], " z ", ["total"], " plików"],
+  "69c4d88c2caacba1": "Zatwierdź wybrane zmiany",
+  "8e742638e5f4eef6": "Odrzuć wybrane zmiany",
+  "8d8b4c643b53124b": "Oczekujące zmiany",
+  "67e3fcff02613c43": "Zatwierdź wybrane zmiany. Przytrzymaj Shift, aby wpisać opis.",
+  "3c8c3632cadaf8d8": "Schowaj wybrane zmiany. Przytrzymaj Shift, aby wpisać opis.",
+  "396e6a7694ce2759": "Wczytywanie stanu repozytorium…",
+  "ee3e7fb0f9a366f4": "Wszystko jest aktualne.",
+  "c731a708aed8951a": "Utwórz gałąź",
+  "baaf07d893736ec8": "Utwórz",
+  "c8d16da5bbb34355": "Opublikuj gałąź",
+  "5717338e243d28af": "Wybierz podstawę porównania",
+  "ec744eb942318769": "Synchronizuj rozbieżną gałąź",
+  "5cad219321c2d7c1": "Wymuś pobranie zmian",
+  "52a50c72d8fc10fc": "Synchronizuj przez scalenie",
+  "2f02f90082bc43bf": "Wymuś wysłanie",
+  "2275e358bf5595e0": "Zatwierdź wybrane zmiany",
+  "fcf3ed5d7085f478": "Podaj opis lub pozostaw pole puste, aby wygenerować go automatycznie.",
+  "519ec66932ac6e85": "Zatwierdź",
+  "e1d1d02a3c37f5c6": "Opis zmian w schowku (opcjonalnie)",
+  "b71d597ebe652a96": "Schowaj zmiany",
+  "bbff591f9aa42edf": ["Odrzucić zmiany w ", ["path"], "?"],
+  "ead1f38644a91261": "Odrzuć zmianę",
+  "c50c6fb354af4a1a": "Kopiuj nazwę pliku",
+  "162e0c7ec53b8a20": "Kopiuj pełną ścieżkę pliku",
+  "d6e52488f5540fc8": ["Odznacz ", ["path"]],
+  "cf7ebba664db33a3": ["Zaznacz ", ["path"]],
+  "378ad9d048c4fbd7": "Odrzucanie",
+  "c9ac25c8cb122e4e": "Brak zmian w drzewie roboczym",
+  "4e6a23d7f75cdc8a": "bez zmian",
+  "7bf5e04e6c4800dc": "Nie można otworzyć pliku.",
+  "34c9800be215d0e8": "Nie ma nic do skopiowania.",
+  "693abd43843536c6": ["Usunąć zdalną gałąź ", ["branch"], "?"],
+  "18efda6e7514792f": [
+    "Cofnąć commit ",
+    ["sha"],
+    " i wszystkie nowsze commity w gałęzi ",
+    ["branch"],
+    "? Zmiany pozostaną w drzewie roboczym."
+  ],
+  "435d0d97779e150b": [
+    "Cofnąć commit ",
+    ["sha"],
+    " i wszystkie nowsze commity w gałęzi ",
+    ["branch"],
+    "? Zmiany pozostaną w drzewie roboczym tej gałęzi."
+  ],
+  "cd2e5465c40ed74d": [
+    "Cofnąć commit ",
+    ["sha"],
+    " i wszystkie nowsze commity w gałęzi ",
+    ["branch"],
+    "? Gałąź zostanie cofnięta do rodzica tego commita."
+  ],
+  "7c20c2e9bc5b9c78": ["Cofnąć najnowszy commit w gałęzi ", ["branch"], "?"],
+  "eb62fec9d363484c": ["Scalić gałąź ", ["branch"], " z bieżącą gałęzią?"],
+  "92c6dd1a1ac09eea": ["Przenieść bieżącą gałąź na ", ["ref"], " (rebase)?"],
+  "c8dc096b6e41e2ad": ["Wycofać commit ", ["sha"], "?"],
+  "facc7387e58ef8f0": ["Przełączyć na ", ["sha"], " w trybie odłączonej głowy (detached HEAD)?"],
+  "a00300b77dca2aa5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Odrzucić wybraną zmianę?",
+        "few": ["Odrzucić ", ["count"], " wybrane zmiany?"],
+        "many": ["Odrzucić ", ["count"], " wybranych zmian?"],
+        "other": ["Odrzucić ", ["count"], " wybranej zmiany?"]
+      }
+    ]
+  ],
+  "0722d88c607088e9": "Przełączanie",
+  "1f5c19a1cb9e655a": "Cofanie",
+  "c6d95913632d30f9": "Scalanie",
+  "ef5d6d54b9e63d34": "Przenoszenie commitów",
+  "ab265ce18e009f78": "Wycofywanie",
+  "b1c9b9106ce7b55e": "Tworzenie gałęzi",
+  "12c4d12bbe17daba": "Wysyłanie",
+  "bc361d7645d0a47a": "Pobieranie i aktualizowanie",
+  "1d095d46a6d14ca4": "Synchronizowanie",
+  "9966d70f7847b300": "Zatwierdzanie",
+  "9220faeeeac8c573": "Chowanie zmian",
+  "27efce8df8a5061d": "Wczytywanie różnic…",
+  "03cd08281f414ebf": "Panel Kontrola wersji jest niedostępny dla tego połączenia."
 }

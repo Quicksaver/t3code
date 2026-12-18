@@ -78,6 +78,7 @@ interface RightPanelActionsInput {
   readonly subagentsSurfaceAvailable: boolean;
   readonly gitCwd: string | null;
   readonly activeProjectCwd: string | null;
+  readonly activeFileCwd?: string | undefined;
   readonly onDiffPanelOpen: (() => void) | undefined;
 }
 
@@ -204,12 +205,14 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const addDeviceSurfaceStable = useStableCallback(addDeviceSurface);
   const openFileSurface = (relativePath: string, tabMode?: FileTabMode) => {
     if (!activeThreadRef || !activeProject) return;
-    useRightPanelStore.getState().openFile(activeThreadRef, relativePath, undefined, tabMode);
+    useRightPanelStore
+      .getState()
+      .openFile(activeThreadRef, relativePath, undefined, tabMode, input.activeFileCwd);
   };
   const openFileSurfaceStable = useStableCallback(openFileSurface);
-  const keepFileSurface = (relativePath: string) => {
+  const keepFileSurface = (relativePath: string, cwd?: string) => {
     if (!activeThreadRef) return;
-    useRightPanelStore.getState().keepFile(activeThreadRef, relativePath);
+    useRightPanelStore.getState().keepFile(activeThreadRef, relativePath, cwd);
   };
   const keepFileSurfaceStable = useStableCallback(keepFileSurface);
   const closePreviewPanel = () => {
@@ -326,8 +329,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useRightPanelStore.getState().moveSurfaces(activeThreadRef, surfaceIds, targetId);
   };
   const moveRightPanelSurfacesStable = useStableCallback(moveRightPanelSurfaces);
-  const copyRightPanelFilePath = (relativePath: string) => {
-    const cwd = gitCwd ?? activeProjectCwd;
+  const copyRightPanelFilePath = (relativePath: string, fileCwd?: string) => {
+    const cwd = fileCwd ?? gitCwd ?? activeProjectCwd;
     const clipboardPath = formatFilePathForClipboard(
       cwd ? resolveWorkspaceFilePath(relativePath, cwd) : relativePath,
     );

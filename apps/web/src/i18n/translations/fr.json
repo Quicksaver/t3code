@@ -23880,5 +23880,292 @@
   "db7510b9fd01d062": "Remplacements",
   "4b0d04596075e4c8": "Chaque dépôt utilise le compte par défaut. Ajoutez un remplacement pour utiliser un autre identifiant pour un propriétaire ou un dépôt.",
   "1c62629150f90c20": "Tous les dépôts de ce propriétaire",
-  "d474542c17ada902": "Ajouter un remplacement"
+  "d474542c17ada902": "Ajouter un remplacement",
+  "befc37ad011f39e4": "Impossible de mettre à jour le contrôle de version de la conversation.",
+  "f60f44568883f44e": "Options des modifications",
+  "975ab20a05f5a047": "Gestion de versions",
+  "c2a371ccc0795ecc": "Le contrôle de version est disponible lorsqu’un projet est ouvert dans un dépôt Git.",
+  "e5aaf75ebe16dc5c": "Chargement de l’état du dépôt…",
+  "d5c92819f01d22c2": "L’état du contrôle de version est indisponible.",
+  "028615404b54f9dc": "Le contrôle de version est indisponible.",
+  "2aeb7ab11095e015": "La synchronisation en direct a échoué. Le dernier état chargé du dépôt est affiché.",
+  "cef715f7071bed28": "Réduire l’intervalle de récupération de tous les dépôts distants",
+  "c955ee0d80c3988d": "Intervalle de récupération de tous les dépôts distants en secondes",
+  "01551b2cf9a3506a": "Augmenter l’intervalle de récupération de tous les dépôts distants",
+  "2049ff602b7599b0": "Intervalle de récupération de tous les dépôts distants du contrôle de version",
+  "b455670db590757e": "Actualise tous les dépôts distants affichés dans un panneau Contrôle de version ouvert.",
+  "e58ab1609e4d9083": "Intervalle de récupération de tous les dépôts distants du contrôle de version",
+  "0b320eb8002c7be2": "Avatars des auteurs de commits",
+  "c09ad17dbd43df3b": "Réinitialiser l’affichage des avatars des auteurs de commits",
+  "aa7f806a4d1e6b72": "Afficher les avatars des auteurs de commits",
+  "756dd22477c9839f": "Chargement interrompu.",
+  "3237d0fc9d3e5be1": "Impossible de charger les fichiers du commit.",
+  "d38b9a86c60912f6": "Chargement des fichiers…",
+  "26ab3da8ceafd134": [
+    "Réinitialiser ",
+    ["branch"],
+    " sur sa branche amont ? Les modifications non validées et les commits locaux seront abandonnés."
+  ],
+  "6de6a79c47e01bcc": [
+    "Réinitialiser ",
+    ["branch"],
+    " sur sa branche amont ? Ses commits locaux seront abandonnés."
+  ],
+  "f6846440e0875e4e": [
+    "Forcer l’envoi de ",
+    ["branch"],
+    " ? Vos commits locaux remplaceront la branche distante."
+  ],
+  "c53e973c843b20e7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["il y a ", ["count"], " minute"],
+        "other": ["il y a ", ["count"], " minutes"]
+      }
+    ]
+  ],
+  "2464b007be71f8d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["il y a ", ["count"], " heure"],
+        "other": ["il y a ", ["count"], " heures"]
+      }
+    ]
+  ],
+  "94462360aca2f916": "hier",
+  "ca4299a727540260": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["il y a ", ["count"], " jour"],
+        "other": ["il y a ", ["count"], " jours"]
+      }
+    ]
+  ],
+  "de06f37e70f22c35": "la semaine dernière",
+  "90234812cdb0b897": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["il y a ", ["count"], " semaine"],
+        "other": ["il y a ", ["count"], " semaines"]
+      }
+    ]
+  ],
+  "35f4fa2dd8abd7b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["il y a ", ["count"], " mois"],
+        "other": ["il y a ", ["count"], " mois"]
+      }
+    ]
+  ],
+  "98bba924ffa5c9b8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["il y a ", ["count"], " an"],
+        "other": ["il y a ", ["count"], " ans"]
+      }
+    ]
+  ],
+  "dd812e17eaade797": "Aucun commit.",
+  "ad505eee82389e65": "locale",
+  "5cd89cfd9ef6a613": "Chargement...",
+  "42b176342d089726": [
+    ["error"],
+    " Maintenez Maj en cliquant sur Supprimer pour forcer la suppression."
+  ],
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
+  "14dfee689041743d": "Publier. Maj pour forcer.",
+  "f37f4b0c7ce1d8ef": "Récupérer et intégrer. Maj pour réinitialiser. Option pour récupérer.",
+  "410ec737da358a0b": "Envoyer. Maj pour forcer.",
+  "5fa556707c8d2783": "Synchroniser les divergences",
+  "39b05ba1f3c7555e": "Récupérer",
+  "499f5e0160bec5ab": "Branche actuelle",
+  "35aeafc51ae40ad1": "Branche par défaut",
+  "12d0f1579b612103": "Amont",
+  "dba9c00ab2c89e1a": "Auteur inconnu",
+  "7ebccea8a9830127": ["Avatar de ", ["author"]],
+  "b25c9bcc227cbaae": "Avatar de l’auteur",
+  "42cfb1de6dea2386": "Synchronisée avec l’amont",
+  "d2b077a97aa98419": "Heure inconnue",
+  "2f0245822c7b5b3c": "Ancien nom",
+  "ebcf64ae06382a2d": "Ouvrir dans VS Code",
+  "44f03c8aad923a65": "Référence",
+  "6937624a3afa6ea8": "Arbre de travail",
+  "5a0e979da96025f6": "Arbre de travail associé",
+  "289d7d36f00a905c": "Référence",
+  "3c4b3eab7e3afac5": "Application en cours",
+  "dcbd66d29fd4d42b": "Application et suppression du remisage",
+  "e682c151a657654e": "Suppression en cours",
+  "38e414b095e2af25": [
+    "Charger ",
+    ["loadCount"],
+    " éléments de plus sur les ",
+    ["remaining"],
+    " restants"
+  ],
+  "6a394f4e6319bd6a": "Aucune différence.",
+  "5d7648febc8a7f40": "Aucune erreur à copier.",
+  "adcc926f03a30925": ["Créez une branche à partir de ", ["sha"], "."],
+  "721cf8d1f40b21cd": "Créez une branche à partir de ce commit.",
+  "0c004d986035b714": "Nom de la branche",
+  "4ee01e30a133073e": ["Choisissez le dépôt distant à définir comme amont de ", ["branch"], "."],
+  "13e5d206a9c3538b": "Choisissez le dépôt distant à définir comme amont de cette branche.",
+  "6ed7cb6d0bf54e01": "Aucune URL de récupération",
+  "6cfd5592c2c6adef": ["Sélectionnez la référence à comparer à ", ["branch"]],
+  "a44f85e240e235c4": "Sélectionnez la référence à comparer à cette branche",
+  "40e6defd2e727836": "Choisir une référence",
+  "1e78a36d148272fc": [
+    "Choisissez comment concilier les commits locaux et amont de ",
+    ["branch"],
+    "."
+  ],
+  "d898c7ef50e9058b": "Choisissez comment concilier les commits locaux et amont de cette branche.",
+  "d7c3780e2b2a2961": "Message de commit (facultatif)",
+  "2695e7cb37b5d68e": "Remiser les modifications sélectionnées",
+  "c10088650f71f98b": "Message de remisage (facultatif)",
+  "4125a3ad55d1b013": "Récupération en cours",
+  "bfefdc1a32977320": "Annuler le commit",
+  "69853ccfe76cb987": "Rebaser la branche actuelle sur ce commit",
+  "4d530ca9d02061b5": "Basculer en mode HEAD détachée",
+  "630f5f53d134fdc5": "Créer une branche à partir du commit",
+  "b0a60b8d96c6feba": "Copier le SHA",
+  "057fc8b6b97bc480": "Aucune modification de fichier.",
+  "3e629b4c5ff174a5": ["par rapport à ", ["ref"]],
+  "54d4b8320cdf9e40": "Choisir la base de comparaison",
+  "85496d2818ff8151": [["count"], " d’avance"],
+  "dbce9fb815c87795": [["count"], " de retard"],
+  "297f415036fbc412": "Historique",
+  "9cfe03294a670a25": "Aucune modification.",
+  "960523a9dcf0cff1": "Basculer",
+  "e16cd3fc4dd22980": "Défaire le dernier commit",
+  "dc10a97b01a30825": "Fusionner dans la branche actuelle",
+  "57ba04310f949d1a": "Rebaser la branche actuelle sur cette branche",
+  "16269fd6551b6929": "En conflit",
+  "468abaa7eb0bb12f": "Divergente",
+  "2c05c97bdfc893de": "En avance et en retard",
+  "80fa3742539617b7": "En retard",
+  "9dc149e3010063ef": "En avance",
+  "8b5eb9c6ed9d3aa5": "Non publiée",
+  "ce48e2d8ad47f62d": "Supprimer la branche. Maj pour forcer.",
+  "6451f81a6540e321": ["Supprimer ", ["ref"], " ?"],
+  "ee314ea448cb74a1": "Appliquer le remisage",
+  "22bd49fad45ccfbe": "Appliquer et supprimer le remisage",
+  "9891f310b3767113": "Supprimer le remisage",
+  "683da0ca233531c9": "Copier le nom du remisage",
+  "3f5e39d6d8dc6cf4": "La branche du remisage n’est pas disponible.",
+  "55918d02bf038b67": "Modifications remisées",
+  "615cb7a87965ba85": "Désélectionner tous les fichiers",
+  "251cb6e75ce5e828": "Sélectionner tous les fichiers",
+  "64b15a5138891c0a": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["selected"], " fichier sélectionné sur ", ["total"]],
+        "other": [["selected"], " fichiers sélectionnés sur ", ["total"]]
+      }
+    ]
+  ],
+  "69c4d88c2caacba1": "Valider les modifications sélectionnées",
+  "8e742638e5f4eef6": "Abandonner les modifications sélectionnées",
+  "8d8b4c643b53124b": "Modifications en attente",
+  "67e3fcff02613c43": "Valider les modifications sélectionnées. Maj pour saisir un message.",
+  "3c8c3632cadaf8d8": "Remiser les modifications sélectionnées. Maj pour saisir un message.",
+  "396e6a7694ce2759": "Chargement de l’état du dépôt…",
+  "ee3e7fb0f9a366f4": "Tout est à jour.",
+  "c731a708aed8951a": "Créer une branche",
+  "baaf07d893736ec8": "Créer",
+  "c8d16da5bbb34355": "Publier la branche",
+  "5717338e243d28af": "Choisir la base de comparaison",
+  "ec744eb942318769": "Synchroniser la branche divergente",
+  "5cad219321c2d7c1": "Forcer la récupération et l’intégration",
+  "52a50c72d8fc10fc": "Synchroniser par fusion",
+  "2f02f90082bc43bf": "Forcer l’envoi",
+  "2275e358bf5595e0": "Valider les modifications sélectionnées",
+  "fcf3ed5d7085f478": "Saisissez un message ou laissez le champ vide pour en générer un automatiquement.",
+  "519ec66932ac6e85": "Commiter",
+  "e1d1d02a3c37f5c6": "Message de remisage (facultatif)",
+  "b71d597ebe652a96": "Réserve",
+  "bbff591f9aa42edf": ["Abandonner les modifications dans ", ["path"], " ?"],
+  "ead1f38644a91261": "Abandonner la modification",
+  "c50c6fb354af4a1a": "Copier le nom du fichier",
+  "162e0c7ec53b8a20": "Copier le chemin complet du fichier",
+  "d6e52488f5540fc8": ["Désélectionner ", ["path"]],
+  "cf7ebba664db33a3": ["Sélectionner ", ["path"]],
+  "378ad9d048c4fbd7": "Abandon en cours",
+  "c9ac25c8cb122e4e": "Arbre de travail propre",
+  "4e6a23d7f75cdc8a": "propre",
+  "7bf5e04e6c4800dc": "Impossible d’ouvrir le fichier.",
+  "34c9800be215d0e8": "Rien à copier.",
+  "693abd43843536c6": ["Supprimer la branche distante ", ["branch"], " ?"],
+  "18efda6e7514792f": [
+    "Défaire ",
+    ["sha"],
+    " et les commits ultérieurs de ",
+    ["branch"],
+    " ? Les modifications seront conservées dans l’arbre de travail."
+  ],
+  "435d0d97779e150b": [
+    "Défaire ",
+    ["sha"],
+    " et les commits ultérieurs de ",
+    ["branch"],
+    " ? Les modifications seront conservées dans l’arbre de travail de cette branche."
+  ],
+  "cd2e5465c40ed74d": [
+    "Défaire ",
+    ["sha"],
+    " et les commits ultérieurs de ",
+    ["branch"],
+    " ? La branche sera ramenée au parent de ce commit."
+  ],
+  "7c20c2e9bc5b9c78": ["Défaire le dernier commit de ", ["branch"], " ?"],
+  "eb62fec9d363484c": ["Fusionner ", ["branch"], " dans la branche actuelle ?"],
+  "92c6dd1a1ac09eea": ["Rebaser la branche actuelle sur ", ["ref"], " ?"],
+  "c8dc096b6e41e2ad": ["Annuler le commit ", ["sha"], " ?"],
+  "facc7387e58ef8f0": ["Basculer sur ", ["sha"], " en mode HEAD détachée ?"],
+  "a00300b77dca2aa5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Abandonner la modification sélectionnée ?",
+        "other": ["Abandonner ", ["count"], " modifications sélectionnées ?"]
+      }
+    ]
+  ],
+  "0722d88c607088e9": "Basculement en cours",
+  "1f5c19a1cb9e655a": "Annulation en cours",
+  "c6d95913632d30f9": "Fusion en cours",
+  "ef5d6d54b9e63d34": "Rebasage en cours",
+  "ab265ce18e009f78": "Annulation en cours",
+  "b1c9b9106ce7b55e": "Création de la branche",
+  "12c4d12bbe17daba": "Envoi en cours",
+  "bc361d7645d0a47a": "Récupération et intégration en cours",
+  "1d095d46a6d14ca4": "Synchronisation en cours",
+  "9966d70f7847b300": "Validation en cours",
+  "9220faeeeac8c573": "Remisage en cours",
+  "27efce8df8a5061d": "Chargement des différences…",
+  "03cd08281f414ebf": "Le panneau Contrôle de version est indisponible sur cette connexion."
 }

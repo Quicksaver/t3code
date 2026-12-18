@@ -54,6 +54,27 @@ A turn's diff shows only that turn's own edits, commits, and conflict fixes—ex
 - **Commit links**: Links to local commits open in the Diff pane (follows **Settings → Diffs → Open pull requests in T3 Code**; `Cmd/Ctrl+Click` opens in browser).
 - **Multi-repo projects**: Use the repository picker in the Diff pane and expand per-repo rows in thread details. See [Projects with several repositories](./multi-repo-projects.md).
 
+## Use the Version Control panel
+
+On web and desktop, open the right panel’s surface launcher and press `V` or choose **Version Control**. The launcher also works in a new draft once you’ve selected a Git project. If you see **Changes** in thread details, you can also choose **Version Control** from the menu beside it.
+
+The panel lists pending changes in your checkout and its other worktrees, branches that need attention, and stashes. Expand a file to see its diff. Use the checkboxes to choose which files to commit or stash. During a merge, cherry-pick, or revert, the panel blocks selected-file commits even when you open the project through a symlink. Resolve any conflicts and finish the operation before committing a selection.
+
+When several connected environments share a project, each row shows the machines it belongs to. Matching branches with the same local and remote tips share a row. A normal push can also fast-forward clean copies of that branch on other machines, including copies in other worktrees. Copies with local commits or uncommitted changes are skipped.
+
+Use the branch sync button to push or pull. On the current branch, hold Option or Alt to fetch first. Hold Shift to request a forced sync. Check the confirmation carefully because a forced push can overwrite remote commits and a forced pull can discard local commits and uncommitted changes. Forced sync applies only to the machine performing the action.
+
+## Control background remote refreshes
+
+Open **Settings → Maintenance → Background activity → Advanced** to set two independent intervals.
+
+- **Git fetch interval** refreshes the current branch’s upstream status.
+- **Version Control all remotes interval** fetches all configured remotes for repositories in the open panel. Balanced mode uses five minutes, Performance uses one minute, and Battery saver disables it.
+
+Automatic fetches follow the background activity rules for low-power mode, battery state, and active clients. A locked host can keep fetching while a remote client actively views the panel. Set the all-remotes interval to `0` to stop automatic panel fetches. Local status still refreshes, and **Fetch** still works across connected environments.
+
+Version Control fetches, forced pulls and pulls of branches that aren't checked out run without prompting for credentials. If Git works in your terminal but one of these actions can't authenticate, see [Troubleshooting](#troubleshooting).
+
 ## Create, review, and merge pull requests
 
 - **Create**: Commit, push, and open PRs from a thread's [Git actions](#show-git-actions). Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).

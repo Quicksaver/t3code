@@ -173,7 +173,7 @@ vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null 
 import DiffPanel from "./DiffPanel";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
-import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { fileSurfaceId, selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 const cwd = "/project-worktree";
 const errorMessage = "Could not find a common commit between 'origin/orphan' and HEAD.";
@@ -294,7 +294,7 @@ function setup(failedBaseRef: string | null) {
 
 // The file panel reads below the thread's folder; anything else goes to the editor.
 it.each([
-  { repository: `${cwd}/api`, surface: "file:api/notes.txt" },
+  { repository: `${cwd}/api`, surface: fileSurfaceId("api/notes.txt") },
   { repository: "/elsewhere/api", surface: null },
 ])("opens a selected repository's changed file at $repository", async ({ repository, surface }) => {
   using context = setup(null);
@@ -536,7 +536,7 @@ it("opens a tool call diff expanded and uses the path its agent recorded", async
   await vi.waitFor(() =>
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
-    ).toMatchObject({ activeSurfaceId: "file:src/a.ts" }),
+    ).toMatchObject({ activeSurfaceId: fileSurfaceId("src/a.ts") }),
   );
 });
 

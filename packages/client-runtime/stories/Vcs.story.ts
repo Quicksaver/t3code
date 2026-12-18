@@ -7,6 +7,36 @@ const { Client, Host, Vcs } = Story;
 
 describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
   it.effect(
+    "reads fresh panel data while earlier snapshot and branch queries are in flight",
+    () => {
+      const box = Vcs.box("panel-freshness");
+      return Story.make({ name: "panel-freshness", hosts: [box] })(
+        Vcs.open(box),
+        Vcs.expectFreshPanelReads(box),
+      );
+    },
+  );
+
+  it.effect("releases settled panel diffs and retries cached commit file failures", () => {
+    const box = Vcs.box("panel-cache");
+    return Story.make({ name: "panel-cache", hosts: [box] })(
+      Vcs.open(box, { registry: "microtask" }),
+      Vcs.expectPanelCache(box),
+    );
+  });
+
+  it.effect(
+    "invalidates panel ref mutations even on failure or interruption, excluding skipped fetches, staging and stash",
+    () => {
+      const box = Vcs.box("panel-invalidation");
+      return Story.make({ name: "panel-invalidation", hosts: [box] })(
+        Vcs.open(box),
+        Vcs.expectPanelInvalidation(box),
+      );
+    },
+  );
+
+  it.effect(
     "shares branch subscriptions and switches streams when vcsBranchStatus flips across reconnects",
     () => {
       const box = Vcs.box("vcs-branch-capability-flips", {

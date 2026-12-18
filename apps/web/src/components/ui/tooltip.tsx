@@ -19,6 +19,23 @@ const COLLISION_PADDING = 5;
 const TooltipProvider = TooltipPrimitive.Provider;
 
 export type TooltipVariant = "default" | "glass" | "code" | "path";
+type TooltipProps<Payload> = TooltipPrimitive.Root.Props<Payload> & {
+  preserveOnNestedTriggerHover?: boolean;
+};
+
+function hasHoveredNestedTooltipTrigger(parentTrigger: Element | null, target: EventTarget | null) {
+  if (!parentTrigger) return false;
+  if (!target || typeof (target as Element).closest !== "function") {
+    return parentTrigger.querySelector('[data-slot="tooltip-trigger"]:hover') !== null;
+  }
+  const nestedTrigger = (target as Element).closest<HTMLElement>('[data-slot="tooltip-trigger"]');
+  return (
+    nestedTrigger !== null &&
+    nestedTrigger !== parentTrigger &&
+    parentTrigger.contains(nestedTrigger) &&
+    nestedTrigger.matches(":hover")
+  );
+}
 
 type TooltipActionsRef = RefObject<TooltipPrimitive.Root.Actions | null>;
 
@@ -71,22 +88,38 @@ function TooltipScrollDismissArea({
   );
 }
 
-function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+function Tooltip<Payload>({
+  preserveOnNestedTriggerHover = false,
+  ...props
+}: TooltipProps<Payload>) {
+  const triggerRef = useRef<Element | null>(null);
   const tracker = useTooltipScrollTracker();
   const localActionsRef = useRef<TooltipPrimitive.Root.Actions | null>(null);
   const actionsRef = props.actionsRef ?? localActionsRef;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases this tooltip from the scroll tracker on unmount
   useEffect(() => () => tracker?.release(actionsRef), [actionsRef, tracker]);
 
-  if (!tracker) return <TooltipPrimitive.Root {...props} />;
+  if (!tracker && !preserveOnNestedTriggerHover) return <TooltipPrimitive.Root {...props} />;
   return (
     <TooltipHoverContext value={actionsRef}>
       <TooltipPrimitive.Root
         {...props}
         actionsRef={actionsRef}
         onOpenChange={(open, details) => {
+          if (open && details.trigger) triggerRef.current = details.trigger;
+          if (
+            !open &&
+            preserveOnNestedTriggerHover &&
+            hasHoveredNestedTooltipTrigger(triggerRef.current, details.event.target)
+          ) {
+            details.cancel();
+            return;
+          }
           props.onOpenChange?.(open, details);
-          if (!open && !details.isCanceled) tracker.release(actionsRef);
+          if (!open && !details.isCanceled) {
+            triggerRef.current = null;
+            tracker?.release(actionsRef);
+          }
         }}
       />
     </TooltipHoverContext>
@@ -225,4 +258,5 @@ export {
   TooltipScrollDismissArea,
   useTooltipHoldPositionOnExit,
   useTooltipScrollTracker,
+  hasHoveredNestedTooltipTrigger,
 };

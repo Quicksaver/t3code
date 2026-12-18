@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
 import {
+  fileSurfaceId,
   hostRightPanel,
   isPreviewFileSurface,
   migratePersistedRightPanelState,
@@ -45,9 +46,10 @@ describe("rightPanelStore", () => {
   it("opens a hosted side chat's panel actions in its parent's panel until unhosted", () => {
     const store = useRightPanelStore.getState();
     const unhost = hostRightPanel(refB, refA);
+    using _host = { [Symbol.dispose]: unhost };
     store.openFile(refB, "src/app.ts");
     expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
-      "file:src/app.ts",
+      fileSurfaceId("src/app.ts"),
     );
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces,
@@ -55,7 +57,7 @@ describe("rightPanelStore", () => {
     unhost();
     store.openFile(refB, "src/app.ts");
     expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refB)?.id).toBe(
-      "file:src/app.ts",
+      fileSurfaceId("src/app.ts"),
     );
   });
 
@@ -72,7 +74,7 @@ describe("rightPanelStore", () => {
     store.open(refA, "diff");
     store.closeSurface(refA, pr.id);
     store.closeSurfacesToRight(refA, "device");
-    store.closeOtherSurfaces(refA, "file:src/app.ts");
+    store.closeOtherSurfaces(refA, fileSurfaceId("src/app.ts"));
     expect(
       useClosedViewStore
         .getState()
@@ -546,6 +548,58 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("preserves saved file surface cwd overrides during migration", () => {
+    expect(
+      migratePersistedRightPanelState({
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "file:/repo.worktrees/feature:src/index.ts",
+            surfaces: [
+              {
+                id: "file:/repo.worktrees/feature:src/index.ts",
+                kind: "file",
+                cwd: "/repo.worktrees/feature",
+                relativePath: "src/index.ts",
+              },
+              {
+                id: "file:README.md",
+                kind: "file",
+                cwd: 42,
+                relativePath: "README.md",
+              },
+            ],
+          },
+        },
+      }),
+    ).toEqual({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: fileSurfaceId("src/index.ts", "/repo.worktrees/feature"),
+          surfaces: [
+            {
+              id: fileSurfaceId("src/index.ts", "/repo.worktrees/feature"),
+              kind: "file",
+              cwd: "/repo.worktrees/feature",
+              relativePath: "src/index.ts",
+              revealLine: null,
+              revealRequestId: 0,
+            },
+            {
+              id: fileSurfaceId("README.md"),
+              kind: "file",
+              relativePath: "README.md",
+              revealLine: null,
+              revealRequestId: 0,
+            },
+          ],
+        },
+      },
+      threadPanelVisibilityByThreadKey: {},
+    });
+  });
+
   it("walks a folder browser up and back down in one tab", () => {
     const store = useRightPanelStore.getState();
     const state = () =>
@@ -553,19 +607,22 @@ describe("rightPanelStore", () => {
     store.openFile(refA, "README.md");
     store.openFile(refA, "apps/web/src");
 
-    store.navigateFolder(refA, "file:apps/web/src", "apps", "apps/web/src");
-    expect(state().activeSurfaceId).toBe("file:apps");
+    store.navigateFolder(refA, fileSurfaceId("apps/web/src"), "apps", "apps/web/src");
+    expect(state().activeSurfaceId).toBe(fileSurfaceId("apps"));
     expect(state().surfaces).toEqual([
-      expect.objectContaining({ id: "file:README.md" }),
+      expect.objectContaining({ id: fileSurfaceId("README.md") }),
       expect.objectContaining({
-        id: "file:apps",
+        id: fileSurfaceId("apps"),
         relativePath: "apps",
         folderTrail: "apps/web/src",
       }),
     ]);
 
-    store.navigateFolder(refA, "file:apps", "", "apps/web/src");
-    expect(state().surfaces.map((surface) => surface.id)).toEqual(["file:README.md", "files"]);
+    store.navigateFolder(refA, fileSurfaceId("apps"), "", "apps/web/src");
+    expect(state().surfaces.map((surface) => surface.id)).toEqual([
+      fileSurfaceId("README.md"),
+      "files",
+    ]);
     expect(state().surfaces[1]).toEqual({
       id: "files",
       kind: "files",
@@ -573,9 +630,9 @@ describe("rightPanelStore", () => {
     });
 
     store.navigateFolder(refA, "files", "apps/web/src", "apps/web/src");
-    expect(state().activeSurfaceId).toBe("file:apps/web/src");
+    expect(state().activeSurfaceId).toBe(fileSurfaceId("apps/web/src"));
     expect(state().surfaces[1]).toEqual({
-      id: "file:apps/web/src",
+      id: fileSurfaceId("apps/web/src"),
       kind: "file",
       relativePath: "apps/web/src",
       revealLine: null,
@@ -591,17 +648,17 @@ describe("rightPanelStore", () => {
 
     expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
       isOpen: true,
-      activeSurfaceId: "file:README.md",
+      activeSurfaceId: fileSurfaceId("README.md"),
       surfaces: [
         {
-          id: "file:src/index.ts",
+          id: fileSurfaceId("src/index.ts"),
           kind: "file",
           relativePath: "src/index.ts",
           revealLine: null,
           revealRequestId: expect.any(Number),
         },
         {
-          id: "file:README.md",
+          id: fileSurfaceId("README.md"),
           kind: "file",
           relativePath: "README.md",
           revealLine: null,
@@ -618,26 +675,26 @@ describe("rightPanelStore", () => {
     store.open(refA, "files");
     store.openFile(refA, "src/index.ts", undefined, "preview");
     store.openFile(refA, "README.md", undefined, "preview");
-    expect(state().surfaces.map((surface) => surface.id)).toEqual(["file:README.md"]);
+    expect(state().surfaces.map((surface) => surface.id)).toEqual([fileSurfaceId("README.md")]);
 
     store.openFile(refA, "README.md");
     store.openFile(refA, "src/app.ts", undefined, "preview");
     store.openFile(refA, "README.md", undefined, "preview");
     store.openFile(refA, "package.json", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
-      "file:README.md",
-      "file:package.json",
+      fileSurfaceId("README.md"),
+      fileSurfaceId("package.json"),
     ]);
-    expect(state().activeSurfaceId).toBe("file:package.json");
+    expect(state().activeSurfaceId).toBe(fileSurfaceId("package.json"));
     store.keepFile(refA, "package.json");
     expect(
-      state().surfaces.find((surface) => surface.id === "file:package.json"),
+      state().surfaces.find((surface) => surface.id === fileSurfaceId("package.json")),
     ).not.toHaveProperty("tabMode");
     store.openFile(refA, "src/other.ts", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
-      "file:README.md",
-      "file:package.json",
-      "file:src/other.ts",
+      fileSurfaceId("README.md"),
+      fileSurfaceId("package.json"),
+      fileSurfaceId("src/other.ts"),
     ]);
     expect(useClosedViewStore.getState().entries).toEqual([]);
   });
@@ -732,10 +789,10 @@ describe("rightPanelStore", () => {
     });
     const surfaces = migrated.byThreadKey["env-1:thread-A"]?.surfaces ?? [];
     expect(surfaces.filter(isPreviewFileSurface).map((surface) => surface.id)).toEqual([
-      "file:src/second.ts",
+      fileSurfaceId("src/second.ts"),
     ]);
     for (const surface of surfaces) {
-      if (surface.id === "file:src/second.ts") {
+      if (surface.id === fileSurfaceId("src/second.ts")) {
         expect(surface).toMatchObject({ tabMode: "preview" });
       } else {
         expect(surface).not.toHaveProperty("tabMode");
@@ -759,8 +816,8 @@ describe("rightPanelStore", () => {
     store.openFile(refA, "src/other.ts", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
       "attachment:att-readme",
-      "file:README.md",
-      "file:src/other.ts",
+      fileSurfaceId("README.md"),
+      fileSurfaceId("src/other.ts"),
     ]);
   });
 
@@ -780,10 +837,10 @@ describe("rightPanelStore", () => {
 
     expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
       isOpen: true,
-      activeSurfaceId: "file:src/index.ts",
+      activeSurfaceId: fileSurfaceId("src/index.ts"),
       surfaces: [
         {
-          id: "file:src/index.ts",
+          id: fileSurfaceId("src/index.ts"),
           kind: "file",
           relativePath: "src/index.ts",
           revealLine: 87,
@@ -796,10 +853,10 @@ describe("rightPanelStore", () => {
 
     expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
       isOpen: true,
-      activeSurfaceId: "file:src/index.ts",
+      activeSurfaceId: fileSurfaceId("src/index.ts"),
       surfaces: [
         {
-          id: "file:src/index.ts",
+          id: fileSurfaceId("src/index.ts"),
           kind: "file",
           relativePath: "src/index.ts",
           revealLine: null,
@@ -829,6 +886,60 @@ describe("rightPanelStore", () => {
       .getState()
       .settleFileReveal(refA, "README.md", fileSurface().revealRequestId);
     expect(fileSurface()).toMatchObject({ relativePath: "README.md", revealLine: null });
+  });
+
+  it("keeps cwd-specific file surfaces separate from workspace file surfaces", () => {
+    useRightPanelStore.getState().openFile(refA, "src/index.ts");
+    useRightPanelStore
+      .getState()
+      .openFile(refA, "src/index.ts", undefined, "kept", "/repo.worktrees/a");
+    useRightPanelStore.getState().openFile(refA, "src/index.ts", 9, "kept", "/repo.worktrees/a");
+
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: fileSurfaceId("src/index.ts", "/repo.worktrees/a"),
+      surfaces: [
+        {
+          id: fileSurfaceId("src/index.ts"),
+          kind: "file",
+          relativePath: "src/index.ts",
+          revealLine: null,
+          revealRequestId: expect.any(Number),
+        },
+        {
+          id: fileSurfaceId("src/index.ts", "/repo.worktrees/a"),
+          kind: "file",
+          cwd: "/repo.worktrees/a",
+          relativePath: "src/index.ts",
+          revealLine: 9,
+          revealRequestId: expect.any(Number),
+        },
+      ],
+    });
+
+    const active = selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
+    if (active?.kind !== "file") return expect.unreachable();
+    useRightPanelStore
+      .getState()
+      .settleFileReveal(refA, active.relativePath, active.revealRequestId, active.cwd);
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({
+      cwd: "/repo.worktrees/a",
+      revealLine: null,
+    });
+  });
+
+  it("uses unambiguous ids for cwd and relative-path pairs", () => {
+    useRightPanelStore.getState().openFile(refA, "a:b", undefined, "kept", "/repo");
+    useRightPanelStore.getState().openFile(refA, "b", undefined, "kept", "/repo:a");
+
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.surfaces).toHaveLength(2);
+    expect(state.surfaces.map((surface) => surface.id)).toEqual([
+      fileSurfaceId("a:b", "/repo"),
+      fileSurfaceId("b", "/repo:a"),
+    ]);
   });
 
   it("tracks one surface per pull request", () => {
@@ -1035,38 +1146,106 @@ describe("rightPanelStore", () => {
     store.openFile(refA, "README.md");
     store.openFile(refA, "src/preview.ts", undefined, "preview");
 
-    store.moveSurfaces(refA, ["diff"], "file:README.md");
+    store.moveSurfaces(refA, ["diff"], fileSurfaceId("README.md"));
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
-      "file:README.md",
+      fileSurfaceId("README.md"),
       "diff",
-      "file:src/preview.ts",
+      fileSurfaceId("src/preview.ts"),
     ]);
-    const stillPreview = state().surfaces.find((surface) => surface.id === "file:src/preview.ts");
+    const stillPreview = state().surfaces.find(
+      (surface) => surface.id === fileSurfaceId("src/preview.ts"),
+    );
     expect(stillPreview).toBeDefined();
     expect(isPreviewFileSurface(stillPreview!)).toBe(true);
 
-    store.moveSurfaces(refA, ["file:src/preview.ts"], "file:src/preview.ts");
-    const afterNoop = state().surfaces.find((surface) => surface.id === "file:src/preview.ts");
+    store.moveSurfaces(refA, [fileSurfaceId("src/preview.ts")], fileSurfaceId("src/preview.ts"));
+    const afterNoop = state().surfaces.find(
+      (surface) => surface.id === fileSurfaceId("src/preview.ts"),
+    );
     expect(afterNoop).toBeDefined();
     expect(isPreviewFileSurface(afterNoop!)).toBe(true);
 
-    store.moveSurfaces(refA, ["file:src/preview.ts"], "file:README.md");
+    store.moveSurfaces(refA, [fileSurfaceId("src/preview.ts")], fileSurfaceId("README.md"));
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
-      "file:src/preview.ts",
-      "file:README.md",
+      fileSurfaceId("src/preview.ts"),
+      fileSurfaceId("README.md"),
       "diff",
     ]);
-    const promoted = state().surfaces.find((surface) => surface.id === "file:src/preview.ts");
+    const promoted = state().surfaces.find(
+      (surface) => surface.id === fileSurfaceId("src/preview.ts"),
+    );
     expect(promoted).toBeDefined();
     expect(promoted).not.toHaveProperty("tabMode");
     expect(isPreviewFileSurface(promoted!)).toBe(false);
 
     store.openFile(refA, "src/next.ts", undefined, "preview");
     expect(state().surfaces.map((surface) => surface.id)).toEqual([
-      "file:src/preview.ts",
-      "file:README.md",
+      fileSurfaceId("src/preview.ts"),
+      fileSurfaceId("README.md"),
       "diff",
-      "file:src/next.ts",
+      fileSurfaceId("src/next.ts"),
     ]);
+  });
+  it("keeps a sibling checkout while walking folders to its root and back", () => {
+    const store = useRightPanelStore.getState();
+    const cwd = "/repo/worktrees/feature";
+    const state = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    store.openFile(refA, "src/main.ts", 12, "kept", cwd);
+    store.navigateFolder(refA, fileSurfaceId("src/main.ts", cwd), "src", "src/main.ts", true);
+    expect(state().activeSurfaceId).toBe(fileSurfaceId("src", cwd));
+    expect(state().surfaces.at(-1)).toMatchObject({ kind: "file", cwd, relativePath: "src" });
+    store.navigateFolder(refA, fileSurfaceId("src", cwd), "", "src/main.ts");
+    expect(state().surfaces.at(-1)).toMatchObject({
+      id: fileSurfaceId(".", cwd),
+      cwd,
+      relativePath: ".",
+      folderTrail: "src/main.ts",
+    });
+    store.navigateFolder(refA, fileSurfaceId(".", cwd), "src/main.ts", "src/main.ts");
+    expect(state().surfaces).toEqual([
+      expect.objectContaining({ id: fileSurfaceId("src/main.ts", cwd), cwd, revealLine: 12 }),
+    ]);
+  });
+
+  it("preserves an active attachment beside a same-name workspace file during migration", () => {
+    const attachment = {
+      type: "file" as const,
+      id: "saved-report",
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 42,
+    };
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "attachment:saved-report",
+          surfaces: [
+            {
+              id: "attachment:saved-report",
+              kind: "file",
+              relativePath: "report.pdf",
+              attachment,
+              revealLine: 2.9,
+              revealRequestId: -1,
+            },
+            { id: "file:report.pdf", kind: "file", relativePath: "report.pdf" },
+          ],
+        },
+      },
+    });
+    expect(migrated.byThreadKey["env-1:thread-A"]).toMatchObject({
+      activeSurfaceId: "attachment:saved-report",
+      surfaces: [
+        {
+          id: "attachment:saved-report",
+          attachment,
+          revealLine: 2,
+          revealRequestId: 0,
+        },
+        { id: fileSurfaceId("report.pdf"), relativePath: "report.pdf" },
+      ],
+    });
   });
 });

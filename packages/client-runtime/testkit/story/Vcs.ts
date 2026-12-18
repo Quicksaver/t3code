@@ -8,6 +8,9 @@ import {
   ProjectId,
   ThreadId,
   VcsBranchStatus,
+  VcsPanelBranchDetails,
+  VcsPanelCommitFilesInput,
+  VcsPanelSnapshotResult,
   VcsListRefsInput,
   VcsListRefsResult,
   VcsRefreshStatusResponse,
@@ -37,7 +40,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 
 import { createGitEnvironmentAtoms } from "../../src/state/git.ts";
-import { runAtomCommand } from "../../src/state/runtime.ts";
+import { type AtomCommand, executeAtomQuery, runAtomCommand } from "../../src/state/runtime.ts";
 import { createVcsEnvironmentAtoms, makeCachedVcsRefsChanges } from "../../src/state/vcs.ts";
 import {
   createVcsActionManager,
@@ -70,6 +73,19 @@ const encodeGitCommandError = Schema.encodeSync(GitCommandError);
 const encodeGitManagerError = Schema.encodeSync(GitManagerError);
 const encodePreparePullRequestThreadResult = Schema.encodeSync(GitPreparePullRequestThreadResult);
 const encodeGitActionProgressEvent = Schema.encodeSync(GitActionProgressEvent);
+
+const encodePanelSnapshot = Schema.encodeSync(VcsPanelSnapshotResult);
+const encodePanelBranchDetails = Schema.encodeSync(VcsPanelBranchDetails);
+const decodePanelCommitFilesInput = Schema.decodeUnknownSync(VcsPanelCommitFilesInput);
+
+const panelError = encodeGitCommandError(
+  new GitCommandError({
+    operation: "panel",
+    command: "git",
+    cwd: "/repo",
+    detail: "Git operation failed.",
+  }),
+);
 
 const decodeVcsStatusSubscriptionInput = Schema.decodeUnknownSync(VcsStatusSubscriptionInput);
 const decodeVcsListRefsInput = Schema.decodeUnknownSync(VcsListRefsInput);
@@ -311,13 +327,19 @@ const awaitSuccess = <A, E>(
     (result) => AsyncResult.isSuccess(result) && predicate(result.value),
   ).pipe(Effect.map(AsyncResult.getOrThrow));
 
+const executeCommand = <W, A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  command: Pick<AtomCommand<W, A, E>, "run">,
+  input: W,
+) => command.run(registry, input).pipe(Effect.mapError(toStepError));
+
 const runCommand = <W, A, E>(
   registry: AtomRegistry.AtomRegistry,
-  command: { readonly run: (registry: AtomRegistry.AtomRegistry, input: W) => Effect.Effect<A, E> },
+  command: Pick<AtomCommand<W, A, E>, "run">,
   input: W,
   expected: "success" | "failure" | "any" = "success",
 ) =>
-  Effect.exit(command.run(registry, input)).pipe(
+  Effect.exit(executeCommand(registry, command, input)).pipe(
     Effect.map((exit) => {
       if (expected === "failure") expect(Exit.isFailure(exit)).toBe(true);
       else if (expected !== "any") expect(Exit.isSuccess(exit)).toBe(true);
@@ -585,6 +607,287 @@ export const Vcs = {
       }),
     );
   },
+
+  expectFreshPanelReads: (box: HostRef): StoryStep =>
+    expectStep("post-fetch snapshot and branch reads bypass pending queries", (state) =>
+      Effect.gen(function* () {
+        const ctx = boxStore.require(state, box);
+        const registry = requireRegistry(ctx, box);
+        const atoms = requireRuntime(ctx, box).vcs;
+        const host = state.host(box);
+        const snapshotStarted = yield* Deferred.make<void>();
+        const detailsStarted = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let behindCount = 0;
+        let detailReads = 0;
+        host.setRpcHandler(WS_METHODS.vcsPanelSnapshot, ({ socket, request }) =>
+          Effect.gen(function* () {
+            const result = encodePanelSnapshot({
+              status: { ...statusFull(), behindCount },
+              changeGroups: [],
+              worktreeChangeSets: [],
+              localBranches: [],
+              branchDetails: [],
+              remotes: [],
+              actionableForkBranches: [],
+              stashes: [],
+              defaultCompareRef: "origin/main",
+            });
+            if (behindCount === 0) {
+              yield* Deferred.succeed(snapshotStarted, undefined);
+              yield* Deferred.await(release);
+            }
+            socket.sendExitSuccess(request.id, result);
+          }),
+        );
+        host.setRpcHandler(WS_METHODS.vcsPanelFetchBranch, ({ socket, request }) =>
+          Effect.sync(() => {
+            behindCount = 1;
+            socket.sendExitSuccess(request.id);
+          }),
+        );
+        const branch = { name: "main", current: true, isDefault: true, worktreePath: null };
+        host.setRpcHandler(WS_METHODS.vcsPanelBranchDetails, ({ socket, request }) =>
+          Effect.gen(function* () {
+            const read = ++detailReads;
+            if (read === 1) {
+              yield* Deferred.succeed(detailsStarted, undefined);
+              yield* Deferred.await(release);
+            }
+            socket.sendExitSuccess(
+              request.id,
+              encodePanelBranchDetails({
+                ...branch,
+                fullRefName: "refs/heads/main",
+                isRemote: false,
+                remoteName: null,
+                upstreamRef: null,
+                baseRef: null,
+                unsyncedCommitShas: [],
+                aheadCommits: [],
+                aheadCommitsRemaining: read,
+                behindCommits: [],
+                behindCommitsRemaining: 0,
+                compareCommits: [],
+                compareCommitsRemaining: 0,
+                commits: [],
+                commitsRemaining: 0,
+                compareFiles: [],
+              }),
+            );
+          }),
+        );
+        const environmentId = box.environmentId;
+        const snapshot = { environmentId, input: { cwd: "/repo", refresh: "full" as const } };
+        const details = { environmentId, input: { cwd: "/repo", branch, defaultCompareRef: null } };
+        const olderSnapshot = atoms.panelSnapshot(snapshot);
+        const olderDetails = atoms.panelBranchDetails(details);
+        yield* AtomRegistry.mount(registry, olderSnapshot);
+        yield* AtomRegistry.mount(registry, olderDetails);
+        yield* Deferred.await(snapshotStarted);
+        yield* Deferred.await(detailsStarted);
+        yield* runCommand(registry, atoms.panelFetchBranch, {
+          environmentId,
+          input: { cwd: "/repo", branchName: "main" },
+        });
+        expect(
+          (yield* executeCommand(registry, atoms.readPanelSnapshot, snapshot)).status.behindCount,
+        ).toBe(1);
+        expect(
+          (yield* executeCommand(registry, atoms.readPanelBranchDetails, details))
+            .aheadCommitsRemaining,
+        ).toBe(2);
+        yield* Deferred.succeed(release, undefined);
+        expect((yield* awaitSuccess(registry, olderSnapshot)).status.behindCount).toBe(0);
+        expect((yield* awaitSuccess(registry, olderDetails)).aheadCommitsRemaining).toBe(1);
+      }),
+    ),
+
+  expectPanelCache: (box: HostRef): StoryStep =>
+    expectStep("release settled diffs and retain commit file lists until retry", (state) =>
+      Effect.gen(function* () {
+        const ctx = boxStore.require(state, box);
+        const registry = requireRegistry(ctx, box);
+        const atoms = requireRuntime(ctx, box).vcs;
+        const host = state.host(box);
+        let diffReads = 0;
+        let commitFileReads = 0;
+        let recoveryReads = 0;
+        const retryStarted = yield* Deferred.make<void>();
+        const completeRetry = yield* Deferred.make<void>();
+        host.setRpcHandler(WS_METHODS.vcsPanelReadFileDiff, ({ socket, request }) =>
+          Effect.sync(() => {
+            diffReads++;
+            socket.sendExitSuccess(request.id, {
+              path: "file.ts",
+              staged: false,
+              patch: "@@ -1 +1 @@",
+            });
+          }),
+        );
+        host.setRpcHandler(WS_METHODS.vcsPanelCommitFiles, ({ socket, request }) =>
+          Effect.gen(function* () {
+            if (decodePanelCommitFilesInput(request.payload).sha === "b".repeat(40)) {
+              if (++recoveryReads === 1) {
+                socket.sendExitFail(request.id, panelError);
+                return;
+              }
+              yield* Deferred.succeed(retryStarted, undefined);
+              yield* Deferred.await(completeRetry);
+            } else {
+              commitFileReads++;
+            }
+            socket.sendExitSuccess(request.id, { files: [] });
+          }),
+        );
+        const diff = atoms.panelReadFileDiff({
+          environmentId: box.environmentId,
+          input: { cwd: "/repo", path: "file.ts" },
+        });
+        const commitFiles = atoms.panelCommitFiles({
+          environmentId: box.environmentId,
+          input: { cwd: "/repo", sha: "a".repeat(40) },
+        });
+
+        const diffResult = yield* Effect.promise(() =>
+          executeAtomQuery(registry, diff, { refresh: true }),
+        );
+        const filesResult = yield* Effect.promise(() => executeAtomQuery(registry, commitFiles));
+        expect(AsyncResult.isSuccess(diffResult)).toBe(true);
+        expect(AsyncResult.isSuccess(filesResult)).toBe(true);
+        yield* flushMicrotasks;
+
+        const nextDiff = yield* Effect.promise(() => executeAtomQuery(registry, diff));
+        const nextFiles = yield* Effect.promise(() => executeAtomQuery(registry, commitFiles));
+        expect(AsyncResult.isSuccess(nextDiff)).toBe(true);
+        expect(AsyncResult.isSuccess(nextFiles)).toBe(true);
+        expect(diffReads).toBe(2);
+        expect(commitFileReads).toBe(1);
+
+        const recoverable = atoms.panelCommitFiles({
+          environmentId: box.environmentId,
+          input: { cwd: "/repo", sha: "b".repeat(40) },
+        });
+        const readRecoverable = () =>
+          Effect.promise(() => executeAtomQuery(registry, recoverable, { reportFailure: false }));
+        expect(AsyncResult.isFailure(yield* readRecoverable())).toBe(true);
+        yield* flushMicrotasks;
+        expect(AsyncResult.isFailure(yield* readRecoverable())).toBe(true);
+        expect(recoveryReads).toBe(1);
+        yield* flushMicrotasks;
+
+        registry.refresh(recoverable);
+        const retry = yield* readRecoverable().pipe(Effect.forkChild);
+        const firstEvent = yield* Effect.raceFirst(
+          Deferred.await(retryStarted).pipe(Effect.as("started")),
+          Fiber.join(retry).pipe(Effect.as("settled")),
+        );
+        expect(firstEvent).toBe("started");
+        expect(retry.pollUnsafe()).toBeUndefined();
+        yield* Deferred.succeed(completeRetry, undefined);
+        expect(AsyncResult.isSuccess(yield* Fiber.join(retry))).toBe(true);
+        yield* flushMicrotasks;
+        expect(AsyncResult.isSuccess(yield* readRecoverable())).toBe(true);
+        expect(recoveryReads).toBe(2);
+      }),
+    ),
+
+  expectPanelInvalidation: (box: HostRef): StoryStep =>
+    expectStep("invalidate refs when a panel operation may have changed them", (state) =>
+      Effect.gen(function* () {
+        const ctx = boxStore.require(state, box);
+        const registry = requireRegistry(ctx, box);
+        const atoms = requireRuntime(ctx, box).vcs;
+        const host = state.host(box);
+        const fetchStarted = yield* Deferred.make<void>();
+        let fetches = 0;
+        host.setRpcHandler(WS_METHODS.vcsPanelCreateBranchFromCommit, ({ socket, request }) =>
+          Effect.sync(() => socket.sendExitSuccess(request.id, { refName: "feature/panel-cache" })),
+        );
+        host.setRpcHandler(WS_METHODS.vcsPanelFetchRemote, ({ socket, request }) =>
+          Effect.sync(() => socket.sendExitFail(request.id, panelError)),
+        );
+        host.setRpcHandler(WS_METHODS.vcsPanelFetchAllRemotes, ({ socket, request, interrupted }) =>
+          Effect.gen(function* () {
+            switch (++fetches) {
+              case 1:
+                socket.sendExitSuccess(request.id, false);
+                break;
+              case 2:
+                socket.sendExitSuccess(request.id, true);
+                break;
+              case 3:
+                socket.sendExitFail(request.id, panelError);
+                break;
+              default:
+                yield* Deferred.succeed(fetchStarted, undefined);
+                yield* Deferred.await(interrupted);
+            }
+          }),
+        );
+        for (const tag of [WS_METHODS.vcsPanelStageFiles, WS_METHODS.vcsPanelCreateStash]) {
+          host.setRpcHandler(tag, ({ socket, request }) =>
+            Effect.sync(() => socket.sendExitSuccess(request.id)),
+          );
+        }
+        const expectRefs = (revision: number) => {
+          expect(state.storage.counters.vcsRefsClears).toBe(revision);
+          expect(
+            registry.get(vcsRefsCacheStateAtom({ environmentId: box.environmentId })).revision,
+          ).toBe(revision);
+        };
+        yield* runCommand(registry, atoms.panelCreateBranchFromCommit, {
+          environmentId: box.environmentId,
+          input: {
+            cwd: "/repo",
+            sha: "abc123",
+            branchName: "feature/panel-cache",
+          },
+        });
+        expectRefs(1);
+
+        yield* runCommand(
+          registry,
+          atoms.panelFetchRemote,
+          {
+            environmentId: box.environmentId,
+            input: { cwd: "/repo", remoteName: "origin" },
+          },
+          "failure",
+        );
+        expectRefs(2);
+
+        const fetchAll = executeCommand(registry, atoms.panelFetchAllRemotes, {
+          environmentId: box.environmentId,
+          input: { cwd: "/repo" },
+        });
+        expect(yield* fetchAll).toBe(false);
+        expectRefs(2);
+
+        expect(yield* fetchAll).toBe(true);
+        expectRefs(3);
+
+        expect(Exit.isFailure(yield* Effect.exit(fetchAll))).toBe(true);
+        expectRefs(4);
+
+        const interrupted = yield* fetchAll.pipe(Effect.forkScoped);
+        yield* Deferred.await(fetchStarted);
+        yield* Fiber.interrupt(interrupted);
+        const exit = yield* Fiber.await(interrupted);
+        expect(Exit.hasInterrupts(exit)).toBe(true);
+        expectRefs(5);
+
+        yield* runCommand(registry, atoms.panelStageFiles, {
+          environmentId: box.environmentId,
+          input: { cwd: "/repo", paths: ["file.ts"] },
+        });
+        yield* runCommand(registry, atoms.panelCreateStash, {
+          environmentId: box.environmentId,
+          input: { cwd: "/repo", message: "test stash" },
+        });
+        expectRefs(5);
+      }),
+    ),
 
   disposeRegistry: (box: HostRef): StoryStep =>
     doStep(`dispose VCS atom registry on ${box.environmentId}`, (state) => {

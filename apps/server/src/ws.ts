@@ -141,6 +141,7 @@ import {
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
   WS_METHODS,
+  WsVcsPanelRpcGroup,
   WsRpcGroup,
 } from "@t3tools/contracts";
 import {
@@ -325,6 +326,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
+import * as SourceControlPanelService from "./sourceControl/SourceControlPanelService.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
@@ -1274,6 +1276,9 @@ export const VcsStatusAndWorkspaceWsRpcGroup = pickServerWsRpcGroup(
   VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
 );
 
+const VCS_PANEL_WS_RPC_TAGS = Array.from(WsVcsPanelRpcGroup.requests.values(), (rpc) => rpc._tag);
+const VcsPanelWsRpcGroup = pickServerWsRpcGroup(VCS_PANEL_WS_RPC_TAGS);
+
 const TERMINAL_WS_RPC_TAGS = [
   WS_METHODS.terminalOpen,
   WS_METHODS.terminalAttach,
@@ -1293,6 +1298,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...ORCHESTRATION_READ_WS_RPC_TAGS,
   ...ORCHESTRATION_DISPATCH_WS_RPC_TAGS,
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
+  ...VCS_PANEL_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
@@ -1302,6 +1308,7 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_READ_WS_RPC_TAGS)[number]
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
+  | (typeof VCS_PANEL_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
@@ -3319,6 +3326,44 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
   }),
 );
 
+const layerVcsPanelRpc = VcsPanelWsRpcGroup.toLayer(
+  Effect.map(SourceControlPanelService.SourceControlPanelService, (sourceControlPanel) => ({
+    [WS_METHODS.vcsPanelSnapshot]: (input) => sourceControlPanel.snapshot(input),
+    [WS_METHODS.vcsPanelBranchDetails]: (input) => sourceControlPanel.branchDetails(input),
+    [WS_METHODS.vcsPanelCommitFiles]: (input) => sourceControlPanel.commitFiles(input),
+    [WS_METHODS.vcsPanelBranchCommits]: (input) => sourceControlPanel.branchCommits(input),
+    [WS_METHODS.vcsPanelStashDetails]: (input) => sourceControlPanel.stashDetails(input),
+    [WS_METHODS.vcsPanelEnrichWorkingTreeFiles]: (input) =>
+      sourceControlPanel.enrichWorkingTreeFiles(input),
+    [WS_METHODS.vcsPanelReadFileDiff]: (input) => sourceControlPanel.readFileDiff(input),
+    [WS_METHODS.vcsPanelCommitStaged]: (input) => sourceControlPanel.commitStaged(input),
+    [WS_METHODS.vcsPanelStageFiles]: (input) => sourceControlPanel.stageFiles(input),
+    [WS_METHODS.vcsPanelUnstageFiles]: (input) => sourceControlPanel.unstageFiles(input),
+    [WS_METHODS.vcsPanelDiscardFiles]: (input) => sourceControlPanel.discardFiles(input),
+    [WS_METHODS.vcsPanelPullBranch]: (input) => sourceControlPanel.pullBranch(input),
+    [WS_METHODS.vcsPanelPushBranch]: (input) => sourceControlPanel.pushBranch(input),
+    [WS_METHODS.vcsPanelDeleteBranch]: (input) => sourceControlPanel.deleteBranch(input),
+    [WS_METHODS.vcsPanelUndoLatestCommit]: (input) => sourceControlPanel.undoLatestCommit(input),
+    [WS_METHODS.vcsPanelRevertCommit]: (input) => sourceControlPanel.revertCommit(input),
+    [WS_METHODS.vcsPanelCheckoutCommit]: (input) => sourceControlPanel.checkoutCommit(input),
+    [WS_METHODS.vcsPanelCreateBranchFromCommit]: (input) =>
+      sourceControlPanel.createBranchFromCommit(input),
+    [WS_METHODS.vcsPanelMergeBranchIntoCurrent]: (input) =>
+      sourceControlPanel.mergeBranchIntoCurrent(input),
+    [WS_METHODS.vcsPanelRebaseCurrentOnto]: (input) => sourceControlPanel.rebaseCurrentOnto(input),
+    [WS_METHODS.vcsPanelFetchBranch]: (input) => sourceControlPanel.fetchBranch(input),
+    [WS_METHODS.vcsPanelFetchRemote]: (input) => sourceControlPanel.fetchRemote(input),
+    [WS_METHODS.vcsPanelFetchAllRemotes]: (input) => sourceControlPanel.fetchAllRemotes(input),
+    [WS_METHODS.vcsPanelAddRemote]: (input) => sourceControlPanel.addRemote(input),
+    [WS_METHODS.vcsPanelRemoveRemote]: (input) => sourceControlPanel.removeRemote(input),
+    [WS_METHODS.vcsPanelCreateStash]: (input) => sourceControlPanel.createStash(input),
+    [WS_METHODS.vcsPanelApplyStash]: (input) => sourceControlPanel.applyStash(input),
+    [WS_METHODS.vcsPanelPopStash]: (input) => sourceControlPanel.popStash(input),
+    [WS_METHODS.vcsPanelDropStash]: (input) => sourceControlPanel.dropStash(input),
+    [WS_METHODS.vcsPanelCompare]: (input) => sourceControlPanel.compare(input),
+  })),
+);
+
 const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
@@ -3342,6 +3387,7 @@ const layerWsRpc = (
       clientAnalyticsProps,
     }),
     layerVcsStatusAndWorkspaceWsRpc,
+    layerVcsPanelRpc,
     layerTerminalWsRpc,
     Layer.effectContext(
       Effect.gen(function* () {
