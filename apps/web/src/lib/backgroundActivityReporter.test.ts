@@ -32,6 +32,7 @@ vi.mock("@t3tools/client-runtime/rpc", async (importOriginal) => {
 import {
   layer,
   observeBackgroundActivitySubscription,
+  retainBackgroundActivityScope,
   retainedBackgroundScopes,
 } from "./backgroundActivityReporter.ts";
 
@@ -61,6 +62,15 @@ describe("wasRecentlyInteracted", () => {
       expect(retainedBackgroundScopes(environmentId)).toEqual([]);
     }),
   );
+  it("retains Version Control git-ref demand explicitly", () => {
+    const environmentId = EnvironmentId.make("version-control-panel");
+    const scope = { type: "git-refs" as const, cwd: "/repo" };
+    const release = retainBackgroundActivityScope(environmentId, scope);
+
+    expect(retainedBackgroundScopes(environmentId)).toEqual([scope]);
+    release();
+    expect(retainedBackgroundScopes(environmentId)).toEqual([]);
+  });
 });
 
 describe("layer", () => {

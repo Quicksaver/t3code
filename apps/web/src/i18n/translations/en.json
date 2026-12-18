@@ -23609,5 +23609,279 @@
   "1c62629150f90c20": "All of this owner's repositories",
   "d474542c17ada902": "Add override",
   "f6045ecabff04236": ["Could not run ", ["name"], " on ", ["environment"]],
-  "64d08d761d093356": ["From ", ["source"]]
+  "64d08d761d093356": ["From ", ["source"]],
+  "befc37ad011f39e4": "Failed to update thread source control.",
+  "f60f44568883f44e": "Changes options",
+  "975ab20a05f5a047": "Version Control",
+  "c2a371ccc0795ecc": "Version Control is only available when a project is open in a Git repository.",
+  "e5aaf75ebe16dc5c": "Loading repository state...",
+  "d5c92819f01d22c2": "Source control status is unavailable.",
+  "028615404b54f9dc": "Source control is unavailable.",
+  "2aeb7ab11095e015": "Live status sync failed. Showing last loaded repository state.",
+  "cef715f7071bed28": "Decrease all-remotes fetch interval",
+  "c955ee0d80c3988d": "All-remotes fetch interval in seconds",
+  "01551b2cf9a3506a": "Increase all-remotes fetch interval",
+  "2049ff602b7599b0": "Version Control all remotes interval",
+  "b455670db590757e": "Refresh every remote shown by an open Version Control panel.",
+  "e58ab1609e4d9083": "Version Control all remotes interval",
+  "0b320eb8002c7be2": "Commit author avatars",
+  "c09ad17dbd43df3b": "Reset commit author avatars",
+  "aa7f806a4d1e6b72": "Show commit author avatars",
+  "756dd22477c9839f": "Loading interrupted.",
+  "3237d0fc9d3e5be1": "Could not load commit files.",
+  "d38b9a86c60912f6": "Loading files...",
+  "26ab3da8ceafd134": [
+    "Reset ",
+    ["branch"],
+    " to its upstream? Uncommitted changes and local commits are discarded."
+  ],
+  "6de6a79c47e01bcc": [
+    "Reset ",
+    ["branch"],
+    " to its upstream? Local commits on it are discarded."
+  ],
+  "f6846440e0875e4e": [
+    "Force push ",
+    ["branch"],
+    "? The remote branch is replaced with your local commits."
+  ],
+  "c53e973c843b20e7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute ago"],
+        "other": [["count"], " minutes ago"]
+      }
+    ]
+  ],
+  "2464b007be71f8d6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hour ago"],
+        "other": [["count"], " hours ago"]
+      }
+    ]
+  ],
+  "94462360aca2f916": "yesterday",
+  "ca4299a727540260": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day ago"],
+        "other": [["count"], " days ago"]
+      }
+    ]
+  ],
+  "de06f37e70f22c35": "last week",
+  "90234812cdb0b897": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " week ago"],
+        "other": [["count"], " weeks ago"]
+      }
+    ]
+  ],
+  "35f4fa2dd8abd7b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " month ago"],
+        "other": [["count"], " months ago"]
+      }
+    ]
+  ],
+  "98bba924ffa5c9b8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " year ago"],
+        "other": [["count"], " years ago"]
+      }
+    ]
+  ],
+  "dd812e17eaade797": "No commits.",
+  "ad505eee82389e65": "local",
+  "5cd89cfd9ef6a613": "Loading...",
+  "42b176342d089726": [["error"], " Shift-click Delete to force delete."],
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
+  "14dfee689041743d": "Publish. Shift: force.",
+  "f37f4b0c7ce1d8ef": "Pull. Shift: reset. Option: fetch.",
+  "410ec737da358a0b": "Push. Shift: force.",
+  "5fa556707c8d2783": "Sync diverged",
+  "39b05ba1f3c7555e": "Fetch",
+  "499f5e0160bec5ab": "Current branch",
+  "35aeafc51ae40ad1": "Default branch",
+  "12d0f1579b612103": "Upstream",
+  "dba9c00ab2c89e1a": "Unknown author",
+  "7ebccea8a9830127": [["author"], " avatar"],
+  "b25c9bcc227cbaae": "Author avatar",
+  "42cfb1de6dea2386": "Synced upstream",
+  "d2b077a97aa98419": "Unknown time",
+  "2f0245822c7b5b3c": "Renamed from",
+  "ebcf64ae06382a2d": "Open in VS Code",
+  "44f03c8aad923a65": "Ref",
+  "6937624a3afa6ea8": "Working tree",
+  "5a0e979da96025f6": "Sibling working tree",
+  "289d7d36f00a905c": "Ref",
+  "3c4b3eab7e3afac5": "Applying",
+  "dcbd66d29fd4d42b": "Popping",
+  "e682c151a657654e": "Dropping",
+  "38e414b095e2af25": ["Load ", ["loadCount"], " more of ", ["remaining"], " remaining"],
+  "6a394f4e6319bd6a": "No diff.",
+  "5d7648febc8a7f40": "No error to copy.",
+  "adcc926f03a30925": ["Create a branch from ", ["sha"], "."],
+  "721cf8d1f40b21cd": "Create a branch from this commit.",
+  "0c004d986035b714": "Branch name",
+  "4ee01e30a133073e": ["Choose the remote to set as upstream for ", ["branch"], "."],
+  "13e5d206a9c3538b": "Choose the remote to set as upstream for this branch.",
+  "6ed7cb6d0bf54e01": "No fetch URL",
+  "6cfd5592c2c6adef": ["Select the ref to compare with ", ["branch"]],
+  "a44f85e240e235c4": "Select the ref to compare with this branch",
+  "40e6defd2e727836": "Choose ref",
+  "1e78a36d148272fc": ["Choose how to reconcile local and upstream commits for ", ["branch"], "."],
+  "d898c7ef50e9058b": "Choose how to reconcile local and upstream commits for this branch.",
+  "d7c3780e2b2a2961": "Commit message (optional)",
+  "2695e7cb37b5d68e": "Stash selected changes",
+  "c10088650f71f98b": "Stash message (optional)",
+  "4125a3ad55d1b013": "Fetching",
+  "bfefdc1a32977320": "Revert commit",
+  "69853ccfe76cb987": "Rebase current branch onto commit",
+  "4d530ca9d02061b5": "Checkout as detached HEAD",
+  "630f5f53d134fdc5": "Create branch from commit",
+  "b0a60b8d96c6feba": "Copy SHA",
+  "057fc8b6b97bc480": "No file changes.",
+  "3e629b4c5ff174a5": ["vs. ", ["ref"]],
+  "54d4b8320cdf9e40": "Choose compare base",
+  "85496d2818ff8151": [["count"], " Ahead"],
+  "dbce9fb815c87795": [["count"], " Behind"],
+  "297f415036fbc412": "History",
+  "9cfe03294a670a25": "No changes.",
+  "960523a9dcf0cff1": "Checkout",
+  "e16cd3fc4dd22980": "Undo latest commit",
+  "dc10a97b01a30825": "Merge branch into current",
+  "57ba04310f949d1a": "Rebase current branch onto branch",
+  "16269fd6551b6929": "Conflicting",
+  "468abaa7eb0bb12f": "Diverged",
+  "2c05c97bdfc893de": "Ahead and behind",
+  "80fa3742539617b7": "Behind",
+  "9dc149e3010063ef": "Ahead",
+  "8b5eb9c6ed9d3aa5": "Unpublished",
+  "ce48e2d8ad47f62d": "Delete branch. Shift: force.",
+  "6451f81a6540e321": ["Drop ", ["ref"], "?"],
+  "ee314ea448cb74a1": "Apply stash",
+  "22bd49fad45ccfbe": "Pop stash",
+  "9891f310b3767113": "Drop stash",
+  "683da0ca233531c9": "Copy stash name",
+  "3f5e39d6d8dc6cf4": "Stash branch unavailable.",
+  "55918d02bf038b67": "Stashed changes",
+  "615cb7a87965ba85": "Unselect all files",
+  "251cb6e75ce5e828": "Select all files",
+  "64b15a5138891c0a": [
+    [
+      "total",
+      "plural",
+      {
+        "one": [["selected"], " of ", ["total"], " file selected"],
+        "other": [["selected"], " of ", ["total"], " files selected"]
+      }
+    ]
+  ],
+  "69c4d88c2caacba1": "Commit selected changes",
+  "8e742638e5f4eef6": "Discard selected changes",
+  "8d8b4c643b53124b": "Pending changes",
+  "67e3fcff02613c43": "Commit selected changes. Shift: message.",
+  "3c8c3632cadaf8d8": "Stash selected changes. Shift: message.",
+  "396e6a7694ce2759": "Loading repository state...",
+  "ee3e7fb0f9a366f4": "Everything is up-to-date.",
+  "c731a708aed8951a": "Create branch",
+  "baaf07d893736ec8": "Create",
+  "c8d16da5bbb34355": "Publish branch",
+  "5717338e243d28af": "Choose compare base",
+  "ec744eb942318769": "Sync diverged branch",
+  "5cad219321c2d7c1": "Force pull",
+  "52a50c72d8fc10fc": "Merge sync",
+  "2f02f90082bc43bf": "Force push",
+  "2275e358bf5595e0": "Commit selected changes",
+  "fcf3ed5d7085f478": "Provide a message, or leave it blank to auto-generate one.",
+  "519ec66932ac6e85": "Commit",
+  "e1d1d02a3c37f5c6": "Stash message (optional)",
+  "b71d597ebe652a96": "Stash",
+  "bbff591f9aa42edf": ["Discard changes in ", ["path"], "?"],
+  "ead1f38644a91261": "Discard change",
+  "c50c6fb354af4a1a": "Copy filename",
+  "162e0c7ec53b8a20": "Copy full path to file",
+  "d6e52488f5540fc8": ["Deselect ", ["path"]],
+  "cf7ebba664db33a3": ["Select ", ["path"]],
+  "378ad9d048c4fbd7": "Discarding",
+  "c9ac25c8cb122e4e": "Working tree clean",
+  "4e6a23d7f75cdc8a": "clean",
+  "7bf5e04e6c4800dc": "Unable to open file.",
+  "34c9800be215d0e8": "Nothing to copy.",
+  "693abd43843536c6": ["Delete remote branch ", ["branch"], "?"],
+  "18efda6e7514792f": [
+    "Undo ",
+    ["sha"],
+    " and any newer commits on ",
+    ["branch"],
+    "? Changes stay in the working tree."
+  ],
+  "435d0d97779e150b": [
+    "Undo ",
+    ["sha"],
+    " and any newer commits on ",
+    ["branch"],
+    "? Changes stay in that branch's worktree."
+  ],
+  "cd2e5465c40ed74d": [
+    "Undo ",
+    ["sha"],
+    " and any newer commits on ",
+    ["branch"],
+    "? This moves the branch back to that commit's parent."
+  ],
+  "7c20c2e9bc5b9c78": ["Undo latest commit on ", ["branch"], "?"],
+  "eb62fec9d363484c": ["Merge ", ["branch"], " into the current branch?"],
+  "92c6dd1a1ac09eea": ["Rebase the current branch onto ", ["ref"], "?"],
+  "c8dc096b6e41e2ad": ["Revert commit ", ["sha"], "?"],
+  "facc7387e58ef8f0": ["Checkout ", ["sha"], " as detached HEAD?"],
+  "a00300b77dca2aa5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Discard the selected change?",
+        "other": ["Discard ", ["count"], " selected changes?"]
+      }
+    ]
+  ],
+  "0722d88c607088e9": "Checking out",
+  "1f5c19a1cb9e655a": "Undoing",
+  "c6d95913632d30f9": "Merging",
+  "ef5d6d54b9e63d34": "Rebasing",
+  "ab265ce18e009f78": "Reverting",
+  "b1c9b9106ce7b55e": "Creating branch",
+  "12c4d12bbe17daba": "Pushing",
+  "bc361d7645d0a47a": "Pulling",
+  "1d095d46a6d14ca4": "Syncing",
+  "9966d70f7847b300": "Committing",
+  "9220faeeeac8c573": "Stashing",
+  "27efce8df8a5061d": "Loading diff...",
+  "03cd08281f414ebf": "Version Control panel is unavailable for this connection runtime."
 }

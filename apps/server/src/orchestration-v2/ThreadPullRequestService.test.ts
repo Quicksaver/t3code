@@ -42,8 +42,8 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadPullRequestService from "./ThreadPullRequestService.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { backgroundPolicyTestLayer } from "../../testkit/BackgroundPolicyFixtures.ts";
 import {
-  backgroundPolicyTestLayer,
   gitManagerTestLayer,
   pullRequestServiceTestLayer,
   repositoryIdentityResolverTestLayer,

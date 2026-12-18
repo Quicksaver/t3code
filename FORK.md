@@ -801,7 +801,7 @@ Web and native retain the archive controls and destination script translations t
 
 ## Version Control Panel Work
 
-**Worktree branch:** `feat/version-control-panel-work` at `74a213cc33` above `base/main`.
+**Worktree branch:** `feat/version-control-panel-work` at `42ebb202a9` above `base/main`.
 
 Version Control is a singleton right-panel surface on web and desktop. It lists pending or conflicting changes across worktrees, actionable branches, change requests and stashes. The panel combines connected environments for one logical project. Mobile uses its native Git sheets and Review. Project scripts, preparation and their settings belong to thread details and Settings.
 
@@ -857,7 +857,7 @@ Cross-environment Project Actions supplies action targets, destination checks an
 
 Panel failures retain Git error details and hook-specific guidance. Recovery warnings survive refresh and point at the affected checkout. Read-only scans isolate LFS writes and remove temporary storage on cancellation. Panel tests use the shared background policy layer and typed VCS stories.
 
-The panel retains selected-path operation checks even through linked folders. A full staged merge remains available. The branch’s `SOURCE_CONTROL.md` is tracked on main and base/fork.
+Returning to rendered Markdown clears only the current reveal request for that path and checkout. The panel retains selected-path operation checks even through linked folders. A full staged merge remains available. The branch’s `SOURCE_CONTROL.md` is tracked on main and base/fork.
 
 ## Mobile EAS Project Ownership
 

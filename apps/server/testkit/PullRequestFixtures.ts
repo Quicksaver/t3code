@@ -12,7 +12,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as GitManager from "../src/git/GitManager.ts";
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
@@ -173,18 +172,4 @@ export function repositoryIdentityResolverTestLayer(
     Effect.succeed(null),
 ): Layer.Layer<RepositoryIdentityResolver.RepositoryIdentityResolver> {
   return Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, { resolve });
-}
-
-export function backgroundPolicyTestLayer(
-  overrides: Partial<BackgroundPolicy.BackgroundPolicy["Service"]> = {},
-): Layer.Layer<BackgroundPolicy.BackgroundPolicy> {
-  return Layer.succeed(BackgroundPolicy.BackgroundPolicy, {
-    reportClientActivity: () => Effect.void,
-    removeRpcClient: () => Effect.void,
-    snapshot: Effect.die(new Error("Unexpected call to BackgroundPolicy.snapshot")),
-    shouldRunScopeWork: () => Effect.succeed(true),
-    shouldRunOpportunisticWork: Effect.succeed(true),
-    shouldRunHostWork: Effect.succeed(true),
-    ...overrides,
-  });
 }

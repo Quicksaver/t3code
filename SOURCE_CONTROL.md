@@ -4,9 +4,8 @@
 
 | Ref                                          | Commit                                     |
 | -------------------------------------------- | ------------------------------------------ |
-| Pinned `base/main`                           | `67b94098cc27fc70ff5b6ed28709a9b6b6ced786` |
-| Rebased customization baseline               | `c99051e756dce93e9fdf630af5b7a0eb3dbf99a5` |
-| Integrated `feat/version-control-panel-work` | `74a213cc330adc5a7d82105c80f39ecef1cbbf03` |
+| Pinned `base/main`                           | `3786c7d240c3316b2847bf76230d3124bf911637` |
+| Integrated `feat/version-control-panel-work` | `42ebb202a98b79a14a1f76c88b11350cd597bc71` |
 
 See [resolved integration boundaries](FORK.md#resolved-integration-boundaries) for the files that connect the panel to shared client, server and provider behavior. The [user guide](docs/user/source-control.md#use-the-version-control-panel) describes how to open the panel and sync across machines.
 
@@ -130,7 +129,7 @@ Items are sorted by operational urgency, then recency. An unclean working tree i
 
 Expand a working-tree row to see the changed files. Its hover card shows the branch, full worktree path, file count and aggregate additions and deletions. Staged and unstaged changes share one list. New files are selected by default.
 
-Dirty sibling worktree rows expand to the same compact changed-file list and selection model. File diff, right-panel File preview, open-in-editor, stash, commit, and discard operations for those rows target the sibling worktree path, not the panel's root cwd. The File surface can carry a source-control cwd override for these rows while normal file surfaces remain workspace-relative. File surface ids encode the `(cwd, relativePath)` tuple unambiguously, so colons or other valid path characters cannot make two different checkouts replace each other's tabs. When an unavailable Source Control surface falls back to a visible File surface, the preview key, cwd, reveal metadata, pending state, and follow-up file opens all use that visible surface rather than the hidden active descriptor. This prevents same relative paths in different checkouts from sharing diff state or executing Git actions against the wrong worktree.
+Dirty sibling worktree rows expand to the same compact changed-file list and selection model. File diff, right-panel File preview, open-in-editor, stash, commit, and discard operations for those rows target the sibling worktree path, not the panel's root cwd. The File surface can carry a source-control cwd override for these rows while normal file surfaces remain workspace-relative. Switching back to rendered preview clears the stored line reveal for that path and checkout only if its request is still current. File surface ids encode the `(cwd, relativePath)` tuple unambiguously, so colons or other valid path characters cannot make two different checkouts replace each other's tabs. When an unavailable Source Control surface falls back to a visible File surface, the preview key, cwd, reveal metadata, pending state, and follow-up file opens all use that visible surface rather than the hidden active descriptor. This prevents same relative paths in different checkouts from sharing diff state or executing Git actions against the wrong worktree.
 
 The working-tree subsection header shows a tri-state checkbox before the selection summary. Checked means all files are selected, unchecked means none are selected, and partial means some files are selected; clicking a partial or unchecked checkbox selects all files, while clicking a checked checkbox unselects all files. The summary reads `x of y files selected` and shows selected-file `+x`/`-y` line stats immediately after the label when non-zero. When staged and unstaged entries for the same file are merged into one displayed row, the displayed stats sum both sides instead of taking only the larger staged or unstaged count. These numbers are aggregate staged-plus-unstaged churn, not a de-duplicated net diff against `HEAD`; for example, a selected file with `+2/-1` staged and `+3/-4` unstaged is shown as `+5/-5`.
 

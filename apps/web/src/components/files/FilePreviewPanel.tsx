@@ -177,6 +177,7 @@ import {
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
 interface FilePreviewPanelProps {
+  surfaceCwd?: string | undefined;
   environmentId: EnvironmentId;
   cwd: string;
   projectName: string;
@@ -1481,6 +1482,7 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
 }
 
 function FilePreviewPanelContent({
+  surfaceCwd,
   environmentId,
   cwd,
   projectName,
@@ -1503,7 +1505,7 @@ function FilePreviewPanelContent({
   workspaceMutationId,
 }: FilePreviewPanelProps) {
   const handlePendingChange = useStableCallback((path: string, pending: boolean) => {
-    if (pending) useRightPanelStore.getState().keepFile(threadRef, path);
+    if (pending) useRightPanelStore.getState().keepFile(threadRef, path, surfaceCwd);
     onPendingChange(path, pending);
   });
   const relativePath =
@@ -1964,7 +1966,7 @@ function FilePreviewPanelContent({
                 if (pressed && requestedPath !== null && attachment === undefined) {
                   useRightPanelStore
                     .getState()
-                    .settleFileReveal(threadRef, requestedPath, revealRequestId);
+                    .settleFileReveal(threadRef, requestedPath, revealRequestId, surfaceCwd);
                 }
               }}
             >

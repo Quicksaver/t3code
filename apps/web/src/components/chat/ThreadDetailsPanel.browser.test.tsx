@@ -440,7 +440,7 @@ it("names the Changes row's line counts in words for screen readers", async () =
 
   await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
 
-  const changes = page.getByRole("button", { name: /^Changes/ });
+  const changes = page.getByRole("button", { name: /^Changes.*\d/ });
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
 });
 

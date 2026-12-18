@@ -29,6 +29,7 @@ import * as ServerConfig from "../config.ts";
 import { gitCommandDuration, gitCommandsTotal } from "../observability/Metrics.ts";
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { GIT_COMMAND_TIMEOUT_MS } from "./GitCommandTimeout.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import { runVcsDriverContractSuite } from "./testing/VcsDriverContractHarness.ts";
@@ -146,7 +147,7 @@ it.effect("repository detection waits as long as any other Git command for a slo
     yield* runGit(cwd, ["init"]);
 
     assert.notStrictEqual(yield* driver.detectRepository(cwd), null);
-    assert.deepStrictEqual(timeouts, [undefined]);
+    assert.deepStrictEqual(timeouts, [GIT_COMMAND_TIMEOUT_MS.local]);
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
@@ -2498,3 +2499,46 @@ it.effect("GitVcsDriver meters each git command once under its operation", () =>
     Effect.provideService(Metric.MetricRegistry, new Map()),
   ),
 );
+it.effect("GitVcsDriver applies subcommand-aware default timeouts", () => {
+  const calls: VcsProcess.VcsProcessInput[] = [];
+
+  return Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+
+    yield* driver.execute({ operation: "test.status", cwd: "/repo", args: ["status"] });
+    yield* driver.execute({ operation: "test.fetch", cwd: "/repo", args: ["fetch", "origin"] });
+    yield* driver.execute({ operation: "test.push", cwd: "/repo", args: ["push", "origin"] });
+    yield* driver.execute({ operation: "test.pull", cwd: "/repo", args: ["pull", "--ff-only"] });
+    yield* driver.execute({
+      operation: "test.explicit",
+      cwd: "/repo",
+      args: ["fetch", "origin"],
+      timeoutMs: 5_000,
+    });
+
+    assert.deepStrictEqual(
+      calls.map((call) => call.timeoutMs),
+      [30_000, 300_000, 300_000, 300_000, 5_000],
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(VcsProcess.VcsProcess, {
+          run: (input) =>
+            Effect.sync(() => {
+              calls.push(input);
+              return {
+                exitCode: ChildProcessSpawner.ExitCode(0),
+                stdout: "",
+                stderr: "",
+                stdoutTruncated: false,
+                stderrTruncated: false,
+              };
+            }),
+        }),
+      ),
+    ),
+  );
+});

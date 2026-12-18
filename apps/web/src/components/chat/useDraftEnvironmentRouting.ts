@@ -1,7 +1,8 @@
 import { useMessages, msg, useGT } from "gt-react";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-
+import { retargetOpenSourceControlSurface } from "../ChatView.sourceControl";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useLoadBalancedEnvironment } from "../../hooks/useLoadBalancedEnvironment";
 import { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import { useScratchProject } from "../../hooks/useScratchProject";
@@ -50,6 +51,7 @@ import { seedDraftModelSelection } from "../../lib/seedDraftModelSelection";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
 
 interface DraftEnvironmentRoutingInput {
+  readonly activeThreadRef: ScopedThreadRef | null;
   readonly draftId: DraftId | null;
   readonly draftThread: DraftSessionState | null;
   readonly envLocked: boolean;
@@ -576,6 +578,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           ? { branch: resolvedBase }
           : {};
       carryFanoutSelections(currentDraft, target.environmentId);
+      if (input.activeThreadRef)
+        retargetOpenSourceControlSurface({
+          currentThreadRef: input.activeThreadRef,
+          nextThreadRef: scopeThreadRef(target.environmentId, input.activeThreadRef.threadId),
+        });
       if (activeProjectIsScratch) {
         setLogicalProjectDraftThreadId(
           deriveLogicalProjectKeyFromSettings(destination, projectGroupingSettings),

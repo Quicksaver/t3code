@@ -91,6 +91,11 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
           Commands.expectDenied(target, method),
         ]),
 
+        Commands.grant(other, [AuthSourceControlWriteScope]),
+        Commands.expectPanelStage(target, false),
+        Commands.grant(target, [AuthSourceControlWriteScope]),
+        Commands.expectPanelStage(target, true),
+
         // Multi-scope command requires every listed grant.
         Commands.grant(target, [AuthOrchestrationOperateScope]),
         Commands.expectDenied(target, WS_METHODS.serverCheckSecretSource),
