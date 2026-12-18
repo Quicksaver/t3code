@@ -6,7 +6,6 @@ import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.type
 import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { GitRunStackedActionResult, VcsStatusResult } from "@t3tools/contracts/git";
-import type { ProjectScript } from "@t3tools/contracts/project";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
   type GitActionRequestInput,
@@ -29,7 +28,7 @@ import { useReconciledThreadPullRequests } from "../../state/pull-request-observ
 import { useEnvironmentScope } from "../../state/session";
 import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { buildThreadTerminalMenu, type TerminalMenuSession } from "../terminal/terminalMenu";
+import { buildThreadTerminalMenu, type ThreadTerminalMenuInput } from "../terminal/terminalMenu";
 import {
   compactMenuStatus,
   linkedPullRequestMenuIcon,
@@ -60,16 +59,10 @@ export type ThreadGitMenuProps = {
   readonly onRunAction: (input: GitActionRequestInput) => Promise<GitRunStackedActionResult | null>;
 };
 
-export type ThreadGitControlsProps = ThreadGitMenuProps & {
-  readonly canOpenTerminal: boolean;
-  readonly canOperateTerminal: boolean;
-  readonly canOpenFiles: boolean;
-  readonly projectScripts: ReadonlyArray<ProjectScript>;
-  readonly terminalSessions: ReadonlyArray<TerminalMenuSession>;
-  readonly onOpenTerminal: (terminalId?: string | null) => void;
-  readonly onOpenNewTerminal: () => void;
-  readonly onRunProjectScript: (script: ProjectScript) => Promise<void>;
-};
+export type ThreadGitControlsProps = ThreadGitMenuProps &
+  ThreadTerminalMenuInput & {
+    readonly canOpenFiles: boolean;
+  };
 
 function useThreadGitControlModel(props: ThreadGitMenuProps) {
   const navigation = useNavigation();

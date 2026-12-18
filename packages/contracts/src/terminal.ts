@@ -3,6 +3,7 @@ import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const DEFAULT_TERMINAL_ID = "term-1";
+export const PROJECT_ACTION_THREAD_PREFIX = "project-actions:";
 export const DEFAULT_MAX_TERMINAL_BUFFER_BYTES = 512 * 1024;
 
 const historyEncoder = new TextEncoder();
@@ -296,6 +297,8 @@ export const TerminalWriteInput = Schema.Struct({
   // Older servers ignore the phase and still receive the bracket markers in data.
   bracketedPaste: Schema.optionalKey(Schema.Literals(["start", "continue", "end", "abort"])),
   plainWrite: Schema.optionalKey(Schema.Literals(["start", "continue", "end", "abort"])),
+  // One initial command per fresh terminal. A later paste from the same viewer must stay independent.
+  initialWrite: Schema.optionalKey(Schema.Literal(true)),
   // `data` holds one byte per UTF-16 code unit; older servers write it as UTF-8 text.
   binary: Schema.optionalKey(Schema.Boolean),
   // A renderer's answer to a terminal query (DA, DSR, DECRQM). Every attached renderer
@@ -304,7 +307,11 @@ export const TerminalWriteInput = Schema.Struct({
   // Reject the write if the process that owns the paste has gone.
   expectedPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
 }).check(
-  Schema.makeFilter(({ data, plainWrite }) => (plainWrite === "abort") === (data.length === 0)),
+  Schema.makeFilter(
+    ({ data, plainWrite, initialWrite }) =>
+      (plainWrite === "abort") === (data.length === 0) &&
+      (!initialWrite || plainWrite !== undefined),
+  ),
 );
 export type TerminalWriteInput = typeof TerminalWriteInput.Encoded;
 
@@ -343,7 +350,13 @@ export const TerminalCloseInput = Schema.Struct({
   ...TerminalThreadInput.fields,
   terminalId: Schema.optional(TerminalIdSchema),
   deleteHistory: Schema.optional(Schema.Boolean),
-});
+  // Only while the caller still owns the initial plain write on this process.
+  expectedPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+}).check(
+  Schema.makeFilter(
+    ({ expectedPid, terminalId }) => expectedPid === undefined || terminalId !== undefined,
+  ),
+);
 export type TerminalCloseInput = typeof TerminalCloseInput.Type;
 
 export const TerminalSessionStatus = Schema.Literals(["starting", "running", "exited", "error"]);
@@ -357,6 +370,7 @@ export const TerminalSessionSnapshot = Schema.Struct({
   status: TerminalSessionStatus,
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   supportsConditionalWrites: Schema.optional(Schema.Boolean),
+  supportsInitialWriteClose: Schema.optional(Schema.Boolean),
   history: Schema.String,
   // Parser state of an unfinished prefix omitted after the replayable history.
   historySequenceState: Schema.optional(

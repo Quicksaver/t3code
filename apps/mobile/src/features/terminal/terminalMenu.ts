@@ -1,3 +1,4 @@
+import type { RemoteProjectActionGroup } from "@t3tools/client-runtime/project-actions";
 import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { DEFAULT_TERMINAL_ID } from "@t3tools/contracts/terminal";
@@ -172,6 +173,11 @@ export function projectScriptMenuIcon(icon: ProjectScript["icon"]) {
 export interface ThreadTerminalMenuInput {
   readonly canOpenTerminal: boolean;
   readonly canOperateTerminal: boolean;
+  readonly remoteProjectActionGroups: ReadonlyArray<RemoteProjectActionGroup & { canRun: boolean }>;
+  readonly onRunRemoteProjectAction: (
+    group: RemoteProjectActionGroup,
+    script: ProjectScript,
+  ) => Promise<void>;
   readonly projectScripts: ReadonlyArray<ProjectScript>;
   readonly terminalSessions: ReadonlyArray<TerminalMenuSession>;
   readonly onOpenTerminal: (terminalId?: string | null) => void;
@@ -183,7 +189,20 @@ export function buildThreadTerminalMenu(
   props: ThreadTerminalMenuInput,
   resolve: MessageResolver = mSource,
 ): AppBarMenu | null {
-  if (!props.canOpenTerminal) return null;
+  const remoteGroups: AppBarMenuItem[] = props.remoteProjectActionGroups.map((group) => ({
+    id: `environment-${group.environmentId}`,
+    title: resolve(msg`From ${{ origin: group.environmentLabel }}`),
+    inline: true,
+    items: group.scripts.map((script) => ({
+      id: `remote-script-${group.environmentId}-${script.id}`,
+      title: projectScriptMenuLabel(script, resolve),
+      icon: projectScriptMenuIcon(script.icon),
+      subtitle: script.command,
+      disabled: !group.canRun,
+      onPress: () => void props.onRunRemoteProjectAction(group, script),
+    })),
+  }));
+  if (!props.canOpenTerminal && remoteGroups.length === 0) return null;
   const terminalItems: AppBarMenuItem[] = [
     ...props.terminalSessions.map((session) => ({
       id: `terminal-${session.terminalId}`,
@@ -222,31 +241,28 @@ export function buildThreadTerminalMenu(
           disabled: !props.canOperateTerminal,
           onPress: () => void props.onRunProjectScript(script),
         }))
-      : [
-          {
-            id: "script-none",
-            title: resolve(msg("No project scripts")),
-            icon: "play",
-            subtitle: resolve(msg("This project has no saved scripts yet")),
-            disabled: true,
-            onPress: () => {},
-          },
-        ];
+      : remoteGroups.length > 0
+        ? []
+        : [
+            {
+              id: "script-none",
+              title: resolve(msg("No project scripts")),
+              icon: "play",
+              subtitle: resolve(msg("This project has no saved scripts yet")),
+              disabled: true,
+              onPress: () => {},
+            },
+          ];
+  const localGroups: AppBarMenuItem[] = [];
+  if (props.canOpenTerminal) {
+    localGroups.push({ id: "terminals", inline: true, items: terminalItems });
+    if (scriptItems.length > 0)
+      localGroups.push({ id: "scripts", inline: true, items: scriptItems });
+  }
   return {
     title: resolve(msg("Terminal")),
     icon: "terminal",
     separateBackground: false,
-    items: [
-      {
-        id: "terminals",
-        inline: true,
-        items: terminalItems,
-      },
-      {
-        id: "scripts",
-        inline: true,
-        items: scriptItems,
-      },
-    ],
+    items: [...localGroups, ...remoteGroups],
   };
 }

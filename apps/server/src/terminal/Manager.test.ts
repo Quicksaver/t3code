@@ -981,6 +981,73 @@ it.layer(
       }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("discards a partial launch before a queued Enter can submit it", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const opened = yield* manager.open(openInput());
+      expect(opened.supportsInitialWriteClose).toBe(true);
+      const target = { threadId: opened.threadId, terminalId: opened.terminalId };
+      const process = ptyAdapter.processes[0]!;
+      process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+      yield* manager.write(
+        {
+          ...target,
+          data: "prefix",
+          plainWrite: "start",
+          initialWrite: true,
+          expectedPid: process.pid,
+        },
+        "launch",
+      );
+      const cleanup = { ...target, expectedPid: process.pid, deleteHistory: true };
+      expect(
+        (yield* manager
+          .close({ ...cleanup, expectedPid: process.pid + 1 }, "launch")
+          .pipe(Effect.flip))._tag,
+      ).toBe("TerminalProcessChangedError");
+      expect((yield* manager.close(cleanup, "other").pipe(Effect.flip))._tag).toBe(
+        "TerminalProcessChangedError",
+      );
+      const pending = yield* manager
+        .write({ ...target, data: "\r" }, "other")
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* manager.close(cleanup, "launch");
+      expect((yield* Fiber.join(pending).pipe(Effect.flip))._tag).toBe("TerminalNotRunningError");
+      expect(process.writes).toEqual(["prefix"]);
+    }),
+  );
+
+  it.effect("preserves a reused shell and its history after the launch frame expires", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager();
+      const opened = yield* manager.open(openInput());
+      const target = { threadId: opened.threadId, terminalId: opened.terminalId };
+      const process = ptyAdapter.processes[0]!;
+      process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
+      const launch = { ...target, expectedPid: process.pid, initialWrite: true } as const;
+      yield* manager.write({ ...launch, data: "prefix", plainWrite: "start" }, "launch");
+      yield* TestClock.adjust("15 seconds");
+      yield* manager.write({ ...target, data: "other work" }, "other");
+      process.emitData("other history");
+      const lateClose = manager.close(
+        { ...target, expectedPid: process.pid, deleteHistory: true },
+        "launch",
+      );
+      expect((yield* lateClose.pipe(Effect.flip))._tag).toBe("TerminalProcessChangedError");
+      expect((yield* manager.open(openInput())).history).toBe("other history");
+      yield* manager.write({ ...target, data: "more", plainWrite: "start" }, "launch");
+      expect(
+        (yield* manager
+          .write({ ...launch, data: "late", plainWrite: "continue" }, "launch")
+          .pipe(Effect.flip))._tag,
+      ).toBe("TerminalWriteError");
+      expect((yield* lateClose.pipe(Effect.flip))._tag).toBe("TerminalProcessChangedError");
+      yield* manager.write({ ...launch, data: "", plainWrite: "abort" }, "launch");
+      yield* manager.write({ ...target, data: "done", plainWrite: "end" }, "launch");
+      expect(process.writes).toEqual(["prefix", "other work", "more", "done"]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("checks permission for a write after a pending paste finishes", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
@@ -1157,7 +1224,7 @@ it.layer(
   const readFileString = (filePath: string) =>
     Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.readFileString(filePath));
 
-  it.effect("rejects conditional paste chunks when the process has gone", () =>
+  it.effect("rejects conditional writes and cleanup when the process has gone", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
       const input = openInput();
@@ -1171,7 +1238,13 @@ it.layer(
         expectedPid: original.pid,
       };
       yield* manager.write(pasteChunk);
-      yield* manager.close({ threadId: input.threadId, terminalId: original.terminalId });
+      const cleanup = {
+        threadId: input.threadId,
+        terminalId: original.terminalId,
+        expectedPid: original.pid,
+        deleteHistory: true,
+      };
+      yield* manager.close(cleanup);
       expect(yield* manager.write(pasteChunk).pipe(Effect.flip)).toMatchObject({
         _tag: "TerminalProcessChangedError",
       });
@@ -1179,6 +1252,11 @@ it.layer(
       expect(yield* manager.write(pasteChunk).pipe(Effect.flip)).toMatchObject({
         _tag: "TerminalProcessChangedError",
       });
+      ptyAdapter.processes[1]!.emitData("replacement history");
+      yield* manager.close(cleanup);
+      const staleClose = yield* manager.close(cleanup, "launch").pipe(Effect.flip);
+      expect(staleClose._tag).toBe("TerminalProcessChangedError");
+      expect((yield* manager.open(input)).history).toBe("replacement history");
       yield* manager.write({
         threadId: input.threadId,
         terminalId: original.terminalId,

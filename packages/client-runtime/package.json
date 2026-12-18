@@ -29,6 +29,7 @@
     "./zip/error-messages": "./src/zip/zipErrorMessages.ts",
     "./zip/tree": "./src/zip/zipTree.ts",
     "./project-entry-path": "./src/projectEntryPath.ts",
+    "./project-actions": "./src/projectActions.ts",
     "./workspace-basename-lookup": "./src/workspaceBasenameLookup.ts",
     "./relative-time": "./src/relativeTime.ts",
     "./weekday-label": "./src/weekdayLabel.ts",
