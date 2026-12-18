@@ -35,7 +35,7 @@ it.effect.each([
     settings: { settings: { browserLinkTarget: "app" } },
     target: "app",
   },
-] as const)("opens a shown server tab no agent controls for $label", ({ mode, settings, target }) =>
+] as const)("routes thread and project links separately for $label", ({ mode, settings, target }) =>
   Effect.gen(function* () {
     const threadBrowser = yield* ThreadBrowser.ThreadBrowser;
     const previews = yield* PreviewManager.PreviewManager;
@@ -49,6 +49,10 @@ it.effect.each([
         ),
       );
     }
+
+    const projectThreadId = ThreadId.make("project-actions:destination");
+    expect(yield* threadBrowser.open({ threadId: projectThreadId, url })).toBe("system");
+    expect((yield* previews.list({ threadId: projectThreadId })).sessions).toEqual([]);
 
     expect(yield* threadBrowser.open({ threadId: ThreadId.make("thread-1"), url })).toBe(target);
     const { sessions } = yield* previews.list({ threadId: ThreadId.make("thread-1") });

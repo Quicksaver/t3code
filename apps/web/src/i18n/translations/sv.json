@@ -12727,5 +12727,7 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "f6045ecabff04236": ["Det gick inte att köra ", ["name"], " på ", ["environment"]],
+  "64d08d761d093356": ["Från ", ["source"]]
 }

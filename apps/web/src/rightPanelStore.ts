@@ -1,3 +1,4 @@
+import type { ProjectActionDestination } from "@t3tools/client-runtime/project-actions";
 import {
   parseScopedThreadKey,
   scopedThreadKey,
@@ -58,6 +59,7 @@ export type RightPanelSurface =
       resourceId: string;
       terminalIds: string[];
       activeTerminalId: string;
+      actionTarget?: ProjectActionDestination & { label: string };
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
@@ -278,7 +280,11 @@ interface RightPanelStoreState {
   ) => void;
   /** Clears the surface's pending link only while it is still `revealUrl`. */
   settlePullRequestReveal: (ref: ScopedThreadRef, surfaceId: string, revealUrl: string) => void;
-  openTerminal: (ref: ScopedThreadRef, terminalId: string) => void;
+  openTerminal: (
+    ref: ScopedThreadRef,
+    terminalId: string,
+    actionTarget?: ProjectActionDestination & { label: string },
+  ) => void;
   splitTerminal: (
     ref: ScopedThreadRef,
     surfaceId: string,
@@ -310,6 +316,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     serverIds: readonly string[],
     snapshotId: string | symbol,
+    destination?: ProjectActionDestination,
   ) => void;
   show: (ref: ScopedThreadRef) => void;
   close: (ref: ScopedThreadRef) => void;
@@ -325,6 +332,7 @@ interface RightPanelStoreState {
 }
 
 interface PanelTerminalObservation {
+  readonly ownerKey?: string;
   readonly ids: readonly string[];
   readonly snapshotId: string | symbol;
 }
@@ -935,6 +943,21 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     ) {
                       return [];
                     }
+                    const target = surface.actionTarget;
+                    if (
+                      target !== undefined &&
+                      (target === null ||
+                        typeof target !== "object" ||
+                        typeof target.environmentId !== "string" ||
+                        !target.environmentId ||
+                        typeof target.environmentLabel !== "string" ||
+                        typeof target.projectId !== "string" ||
+                        !target.projectId ||
+                        typeof target.projectCwd !== "string" ||
+                        !target.projectCwd ||
+                        typeof target.label !== "string")
+                    )
+                      return [];
                     const terminalIds =
                       "terminalIds" in surface && Array.isArray(surface.terminalIds)
                         ? [
@@ -1485,10 +1508,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openTerminal: (ref, terminalId) =>
+      openTerminal: (ref, terminalId, actionTarget) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) =>
-            upsertSurface(current, terminalSurface(terminalId)),
+            upsertSurface(current, {
+              ...terminalSurface(terminalId),
+              ...(actionTarget ? { actionTarget } : {}),
+            }),
           ),
         ),
       splitTerminal: (ref, surfaceId, terminalId, direction = "horizontal") =>
@@ -1693,24 +1719,33 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         });
         if (next.byThreadKey !== state.byThreadKey) set(next);
       },
-      reconcileTerminalSurfaces: (ref, serverIds, snapshotId) => {
+      reconcileTerminalSurfaces: (ref, serverIds, snapshotId, destination) => {
         const state = get();
         const threadKey = scopedThreadKey(ref);
         const current = state.byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
-        const previous = state.terminalObservationsByThreadKey[threadKey];
+        const observationKey = destination
+          ? JSON.stringify([threadKey, destination.environmentId, destination.projectId])
+          : threadKey;
+        const previous = state.terminalObservationsByThreadKey[observationKey];
+        const owns = (
+          surface: RightPanelSurface,
+        ): surface is Extract<RightPanelSurface, { kind: "terminal" }> =>
+          surface.kind === "terminal" &&
+          surface.actionTarget?.environmentId === destination?.environmentId &&
+          surface.actionTarget?.projectId === destination?.projectId;
         const listed = new Set(serverIds);
         let next = current;
         // A different manager can start empty before old sessions reattach.
         for (const terminalId of previous?.snapshotId === snapshotId ? previous.ids : []) {
           if (listed.has(terminalId)) continue;
           for (const surface of next.surfaces) {
-            if (surface.kind === "terminal" && surface.terminalIds.includes(terminalId)) {
+            if (owns(surface) && surface.terminalIds.includes(terminalId)) {
               next = withoutTerminal(next, surface.id, terminalId);
             }
           }
         }
         const observedIds = next.surfaces
-          .flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : []))
+          .flatMap((surface) => (owns(surface) ? surface.terminalIds : []))
           .filter((terminalId) => listed.has(terminalId))
           .toSorted();
         const observationUnchanged =
@@ -1720,14 +1755,21 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               previous.ids.length === observedIds.length &&
               previous.ids.every((terminalId, index) => terminalId === observedIds[index]);
         if (next === current && observationUnchanged) return;
-        const { [threadKey]: _previous, ...otherObservations } =
+        const { [observationKey]: _previous, ...otherObservations } =
           state.terminalObservationsByThreadKey;
         set({
           ...(next === current ? {} : automaticUpdate(state, threadKey, () => next)),
           terminalObservationsByThreadKey:
             observedIds.length === 0
               ? otherObservations
-              : { ...otherObservations, [threadKey]: { ids: observedIds, snapshotId } },
+              : {
+                  ...otherObservations,
+                  [observationKey]: {
+                    ids: observedIds,
+                    snapshotId,
+                    ...(destination ? { ownerKey: threadKey } : {}),
+                  },
+                },
         });
       },
       show: (ref) =>
@@ -1806,8 +1848,11 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             state.userActionRevisionByThreadKey;
           const { [threadKey]: _closeRevision, ...closeRevisionByThreadKey } =
             state.closeRevisionByThreadKey;
-          const { [threadKey]: _observation, ...terminalObservationsByThreadKey } =
-            state.terminalObservationsByThreadKey;
+          const terminalObservationsByThreadKey = Object.fromEntries(
+            Object.entries(state.terminalObservationsByThreadKey).filter(
+              ([key, observation]) => (observation.ownerKey ?? key) !== threadKey,
+            ),
+          );
           return {
             byThreadKey,
             threadPanelVisibilityByThreadKey,

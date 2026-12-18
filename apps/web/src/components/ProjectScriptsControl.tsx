@@ -1,7 +1,8 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useRemoteProjectActions, RemoteProjectActionItems } from "./RemoteProjectActionItems";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import type { T3ProjectFileScript } from "@t3tools/contracts/t3ProjectFile";
 import { useAtomValue } from "@effect/atom-react";
@@ -10,7 +11,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { projectScriptMenuLabel } from "@t3tools/shared/projectScriptsCopy";
+import { ProjectScriptMenuLabel } from "./ProjectScriptMenuLabel";
 import { ChevronDownIcon, DownloadIcon, PlusIcon, SettingsIcon, WrenchIcon } from "lucide-react";
 import React, { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -61,6 +62,8 @@ const NO_FILE_SCRIPTS: ReadonlyArray<T3ProjectFileScript> = [];
 interface ProjectScriptsControlProps {
   displayMode?: "toolbar" | "panel";
   environmentId: EnvironmentId;
+  projectId: ProjectId;
+  threadId: ThreadId;
   scripts: ReadonlyArray<ProjectScript>;
   fileScripts?: ReadonlyArray<T3ProjectFileScript>;
   onActionsMenuOpen?: () => void;
@@ -81,6 +84,8 @@ interface ProjectScriptsControlProps {
 export default function ProjectScriptsControl({
   displayMode = "toolbar",
   environmentId,
+  projectId,
+  threadId,
   scripts,
   fileScripts = NO_FILE_SCRIPTS,
   onActionsMenuOpen,
@@ -92,6 +97,7 @@ export default function ProjectScriptsControl({
 }: ProjectScriptsControlProps) {
   const gt = useGT();
   const messages = useMessages();
+  const remoteGroups = useRemoteProjectActions(environmentId, projectId);
   const isPanel = displayMode === "panel";
   const ActionGroup = isPanel ? "div" : Group;
   const panelAnchorRef = React.useRef<HTMLDivElement | null>(null);
@@ -122,6 +128,8 @@ export default function ProjectScriptsControl({
           script.name.toLowerCase() === fileScript.name.toLowerCase(),
       ),
   );
+
+  const hasActions = scripts.length > 0 || remoteGroups.length > 0 || importableScripts.length > 0;
 
   const openAddDialog = () => {
     editorRequestIdRef.current += 1;
@@ -176,7 +184,7 @@ export default function ProjectScriptsControl({
 
   const importMenuItems = importableScripts.length > 0 && (
     <>
-      {scripts.length > 0 && <MenuSeparator />}
+      {(scripts.length > 0 || remoteGroups.length > 0) && <MenuSeparator />}
       <MenuGroup>
         <MenuGroupLabel>
           <T>
@@ -205,8 +213,6 @@ export default function ProjectScriptsControl({
   const scriptItems = (
     <>
       {scripts.map((script) => {
-        const label = projectScriptMenuLabel(script, messages);
-        const nameStart = label.indexOf(script.name);
         const shortcutLabel = shortcutLabelForCommand(
           keybindings,
           commandForProjectScript(script.id),
@@ -219,17 +225,7 @@ export default function ProjectScriptsControl({
             onClick={() => onRunScript?.(script)}
           >
             <ScriptIcon icon={script.icon} className="size-4" />
-            <MenuItemLabel>
-              {nameStart < 0 ? (
-                label
-              ) : (
-                <>
-                  {label.slice(0, nameStart)}
-                  <bdi dir={textDirection(script.name)}>{script.name}</bdi>
-                  {label.slice(nameStart + script.name.length)}
-                </>
-              )}
-            </MenuItemLabel>
+            <ProjectScriptMenuLabel script={script} />
             <span className="relative ms-auto flex h-6 min-w-6 items-center justify-end">
               {shortcutLabel && (
                 <span className="transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">
@@ -260,6 +256,14 @@ export default function ProjectScriptsControl({
           </MenuItem>
         );
       })}
+      {remoteGroups.map((group, index) => (
+        <RemoteProjectActionItems
+          key={group.environmentId}
+          group={group}
+          threadRef={{ environmentId, threadId }}
+          separated={scripts.length > 0 || index > 0}
+        />
+      ))}
       {importMenuItems}
       <MenuItem onClick={openAddDialog}>
         <PlusIcon className="size-4" />
@@ -357,7 +361,7 @@ export default function ProjectScriptsControl({
             </MenuPopup>
           </Menu>
         </ActionGroup>
-      ) : scripts.length > 0 || importableScripts.length > 0 ? (
+      ) : hasActions ? (
         isPanel ? (
           <div
             role="group"

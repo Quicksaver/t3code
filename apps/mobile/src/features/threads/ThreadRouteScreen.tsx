@@ -1,3 +1,4 @@
+import { useRemoteProjectActions } from "./useRemoteProjectActions";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -1265,7 +1266,10 @@ function ThreadRouteContent(
       terminalId: targetTerminalId,
     });
   };
+  const remoteProjectActions = useRemoteProjectActions(selectedThreadProject);
   const threadGitControlProps = {
+    remoteProjectActionGroups: remoteProjectActions.groups,
+    onRunRemoteProjectAction: remoteProjectActions.run,
     environmentId: environmentIdRaw ?? "",
     threadId: threadId ?? "",
     onOpenFilesInspector: selectedThreadCwd !== null ? handleOpenFilesInspector : undefined,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { DEFAULT_TERMINAL_ID } from "@t3tools/contracts/terminal";
 
@@ -81,6 +82,8 @@ describe("buildThreadTerminalMenu", () => {
       terminalSessions: [makeMenuSession({ terminalId: DEFAULT_TERMINAL_ID, status: "running" })],
       onOpenTerminal: () => {},
       onOpenNewTerminal: () => {},
+      remoteProjectActionGroups: [],
+      onRunRemoteProjectAction: async () => {},
       onRunProjectScript: async () => {},
     });
 
@@ -94,6 +97,35 @@ describe("buildThreadTerminalMenu", () => {
     ]);
   });
 
+  it("offers only destination actions without local terminal access", () => {
+    const menu = buildThreadTerminalMenu({
+      canOpenTerminal: false,
+      canOperateTerminal: false,
+      projectScripts: scripts,
+      terminalSessions: [makeMenuSession({ terminalId: DEFAULT_TERMINAL_ID, status: "running" })],
+      onOpenTerminal: () => {},
+      onOpenNewTerminal: () => {},
+      remoteProjectActionGroups: [
+        {
+          environmentId: EnvironmentId.make("remote"),
+          environmentLabel: "Destination",
+          projectId: ProjectId.make("project"),
+          projectCwd: "/remote",
+          scripts,
+          canRun: true,
+        },
+      ],
+      onRunRemoteProjectAction: async () => {},
+      onRunProjectScript: async () => {},
+    });
+    expect(menuActionsFromAppBarItems(menu!.items)).toMatchObject([
+      {
+        id: "environment-remote",
+        subactions: [{ id: "remote-script-remote-setup" }, { id: "remote-script-remote-archive" }],
+      },
+    ]);
+  });
+
   it("places Open new terminal before the empty project scripts placeholder", () => {
     const menu = buildThreadTerminalMenu({
       canOpenTerminal: true,
@@ -102,6 +134,8 @@ describe("buildThreadTerminalMenu", () => {
       terminalSessions: [],
       onOpenTerminal: () => {},
       onOpenNewTerminal: () => {},
+      remoteProjectActionGroups: [],
+      onRunRemoteProjectAction: async () => {},
       onRunProjectScript: async () => {},
     });
 

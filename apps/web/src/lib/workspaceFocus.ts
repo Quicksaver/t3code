@@ -5,6 +5,12 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { threadPopoutWindow } from "../threadPopoutStore";
 import { isShadowRootOfAnyWindow } from "./ownerWindow";
 
+const recoveringContentFocus = new WeakSet<Document>();
+
+export function isRecoveringContentFocus(doc: Document) {
+  return recoveringContentFocus.has(doc);
+}
+
 const AREA_SELECTOR = "[data-workspace-area]";
 // Excludes non-modal notifications and non-dialog popups; recovery focuses only open dialogs.
 const DIALOG_SELECTOR =
@@ -393,7 +399,14 @@ export function createWorkspaceFocusController(doc: Document) {
       ) {
         if (dialog && isWorkspaceElementVisible(dialog)) dialog.focus({ preventScroll: true });
         // A dialog without a tabindex cannot take focus.
-        if (doc.activeElement !== dialog) focus("content");
+        if (doc.activeElement !== dialog) {
+          recoveringContentFocus.add(doc);
+          try {
+            focus("content");
+          } finally {
+            recoveringContentFocus.delete(doc);
+          }
+        }
       }
     };
     if (!busy) {
@@ -471,6 +484,8 @@ export function createWorkspaceFocusController(doc: Document) {
   };
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("keydown", onUserInput, true);
+  doc.addEventListener("paste", onUserInput, true);
+  doc.addEventListener("beforeinput", onUserInput, true);
 
   return {
     move: (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
@@ -487,6 +502,8 @@ export function createWorkspaceFocusController(doc: Document) {
       doc.removeEventListener("focusout", recover);
       doc.removeEventListener("pointerdown", onPointerDown, true);
       doc.removeEventListener("keydown", onUserInput, true);
+      doc.removeEventListener("paste", onUserInput, true);
+      doc.removeEventListener("beforeinput", onUserInput, true);
     },
   };
 }
