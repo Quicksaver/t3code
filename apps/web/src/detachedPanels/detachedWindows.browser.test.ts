@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { mirrorDocumentStyles } from "../lib/mirrorDocumentStyles";
+import { setupPopupDocument } from "../lib/popupDocument";
 
 function makeTarget() {
   const frame = document.createElement("iframe");
@@ -12,7 +12,7 @@ function makeTarget() {
 const mirroredStyles = (target: Document) =>
   [...target.head.querySelectorAll("style")].map((style) => style.textContent);
 
-describe("mirrorDocumentStyles", () => {
+describe("setupPopupDocument", () => {
   it("follows the source's styles and theme attributes as they change", async () => {
     using frame = makeTarget();
     const { target } = frame;
@@ -20,7 +20,7 @@ describe("mirrorDocumentStyles", () => {
     const second = document.createElement("style");
     first.textContent = ".detached-first { color: red; }";
     document.head.append(first);
-    const stop = mirrorDocumentStyles(target, "panel");
+    const stop = setupPopupDocument(target, "panel");
     using _cleanup = {
       [Symbol.dispose]: () => {
         stop();

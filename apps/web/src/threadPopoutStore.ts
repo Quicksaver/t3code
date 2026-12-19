@@ -4,8 +4,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { create } from "zustand";
 
 import { isElectron } from "./env";
-import { mirrorDocumentStyles } from "./lib/mirrorDocumentStyles";
-import { trackPenPresses } from "./lib/pressPointer";
+import { setupPopupDocument } from "./lib/popupDocument";
 
 export interface ThreadPopout {
   readonly key: string;
@@ -19,7 +18,7 @@ export interface ThreadPopout {
   readonly popups: HTMLElement;
   /** The chat, which `openThreadPopout` loads before it lists the window. */
   readonly ChatView: typeof import("./components/ChatView").default;
-  readonly stopMirroringStyles: () => void;
+  readonly dispose: () => void;
 }
 
 /**
@@ -132,7 +131,7 @@ export function revealThreadPopout(threadRef: ScopedThreadRef): boolean {
  * Marks the pop-out's body while macOS draws its window buttons over the page, which it does
  * except in full screen. A new pop-out starts windowed unless it opens from a full screen window;
  * then the desktop app sends its state once at creation. The root's attributes are this page's,
- * which `mirrorDocumentStyles` copies over.
+ * which `setupPopupDocument` copies over.
  */
 function trackWindowButtons(child: Document, name: string): () => void {
   if (!isMacPlatform(navigator.platform)) return () => {};
@@ -207,9 +206,8 @@ export async function openThreadPopout(
   if (opening.has(key)) return true;
   opening.add(key);
   let cancelled = false;
-  // The window and its style mirror until the store lists them. An open that stops before then
-  // closes both.
-  let pending: { readonly window: Window; readonly stopMirroringStyles: () => void } | null = null;
+  // Until the store takes ownership, a cancelled or failed open must clean up the window.
+  let pending: Pick<ThreadPopout, "window" | "dispose"> | null = null;
   const cancel = () => {
     cancelled = true;
     pending?.window.close();
@@ -223,14 +221,13 @@ export async function openThreadPopout(
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
     makeNodesWithThisDocument(child.document);
-    trackPenPresses(child.document);
-    const stopMirroringDocument = mirrorDocumentStyles(child.document, "thread");
+    const disposeDocument = setupPopupDocument(child.document, "thread");
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
-    const stopMirroringStyles = () => {
-      stopMirroringDocument();
+    const dispose = () => {
+      disposeDocument();
       stopTrackingWindowButtons();
     };
-    pending = { window: child, stopMirroringStyles };
+    pending = { window: child, dispose };
     // A window closed while it gets ready never reports its styles as loaded.
     const closed = new Promise<"closed">((resolve) => {
       child.addEventListener("pagehide", () => resolve("closed"), { once: true });
@@ -254,7 +251,7 @@ export async function openThreadPopout(
       chat: createPopoutContainer(child.document),
       popups: createPopoutContainer(child.document),
       ChatView: ready[0].ChatView,
-      stopMirroringStyles,
+      dispose,
     };
     // The user closing the window returns the thread to the main window.
     child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
@@ -269,7 +266,7 @@ export async function openThreadPopout(
     return true;
   } finally {
     // Also when the chat fails to load, which `popOutThread` reports.
-    pending?.stopMirroringStyles();
+    pending?.dispose();
     pending?.window.close();
     opening.delete(key);
     cancelPendingOpens.delete(cancel);
@@ -294,6 +291,6 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
       workingKey: state.workingKey === popout.key ? null : state.workingKey,
     };
   });
-  popout.stopMirroringStyles();
+  popout.dispose();
   popout.window.close();
 }

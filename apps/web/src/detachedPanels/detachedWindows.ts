@@ -1,8 +1,7 @@
 import type { DesktopDetachedPanelBounds } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
-import { mirrorDocumentStyles } from "../lib/mirrorDocumentStyles";
-import { trackPenPresses } from "../lib/pressPointer";
+import { setupPopupDocument } from "../lib/popupDocument";
 import { mirrorCodeViewerElement } from "./detachedCustomElements";
 
 // The desktop validates and clamps these against the connected displays.
@@ -79,9 +78,8 @@ export function openDetachedWindow(
     | null;
   if (!child) return null;
   const doc = child.document;
-  trackPenPresses(doc);
   doc.title = "T3 Code";
-  const stopMirroring = mirrorDocumentStyles(doc, "panel");
+  const disposeDocument = setupPopupDocument(doc, "panel");
   mirrorCodeViewerElement(child);
   const panelRoot = createRoot(doc, "data-detached-panel-root");
   panelRoot.className = "flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground";
@@ -104,7 +102,7 @@ export function openDetachedWindow(
     webviewRoot,
     portalRoot,
     dispose: () => {
-      stopMirroring();
+      disposeDocument();
       child.removeEventListener("pagehide", forget);
     },
   });

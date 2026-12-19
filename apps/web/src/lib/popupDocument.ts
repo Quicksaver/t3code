@@ -1,4 +1,5 @@
 import { readAppliedThemeCss, subscribeThemeCss } from "../themeCss";
+import { trackPenPresses } from "./pressPointer";
 
 /** Copies the attributes `source` has onto `target`, dropping ones it lost. */
 function copyAttributes(source: Element, target: Element) {
@@ -24,10 +25,10 @@ function windowControlsOverlayOf(view: Window | null): WindowControlsOverlay | u
 }
 
 /**
- * Copies this page's styles and root attributes into `child`, and keeps them current. The `wco`
- * class is the child's own: each window reports whether its native buttons cover its page.
+ * Tracks pen contacts and mirrors this page's styles and root attributes for the popup's lifetime.
+ * Each window reports whether its own native buttons cover its page through the `wco` class.
  */
-export function mirrorDocumentStyles(child: Document, kind: "thread" | "panel"): () => void {
+export function setupPopupDocument(child: Document, kind: "thread" | "panel"): () => void {
   const copies = new Map<Node, Node>();
   const overlay = kind === "thread" ? windowControlsOverlayOf(child.defaultView) : undefined;
   const syncHead = () => {
@@ -75,7 +76,9 @@ export function mirrorDocumentStyles(child: Document, kind: "thread" | "panel"):
   rootObserver.observe(document.documentElement, { attributes: true });
   if (kind === "panel") rootObserver.observe(document.body, { attributes: true });
   overlay?.addEventListener("geometrychange", syncRoot);
+  const stopTrackingPens = trackPenPresses(child);
   return () => {
+    stopTrackingPens();
     headObserver.disconnect();
     rootObserver.disconnect();
     overlay?.removeEventListener("geometrychange", syncRoot);
