@@ -18,7 +18,7 @@ export interface ThreadPopout {
   readonly popups: HTMLElement;
   /** The chat, which `openThreadPopout` loads before it lists the window. */
   readonly ChatView: typeof import("./components/ChatView").default;
-  readonly dispose: () => void;
+  readonly stopMirroringStyles: () => void;
 }
 
 /**
@@ -206,8 +206,9 @@ export async function openThreadPopout(
   if (opening.has(key)) return true;
   opening.add(key);
   let cancelled = false;
-  // Until the store takes ownership, a cancelled or failed open must clean up the window.
-  let pending: Pick<ThreadPopout, "window" | "dispose"> | null = null;
+  // The window and its style mirror until the store lists them. An open that stops before then
+  // closes both.
+  let pending: { readonly window: Window; readonly stopMirroringStyles: () => void } | null = null;
   const cancel = () => {
     cancelled = true;
     pending?.window.close();
@@ -223,11 +224,11 @@ export async function openThreadPopout(
     makeNodesWithThisDocument(child.document);
     const disposeDocument = setupPopupDocument(child.document, "thread");
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
-    const dispose = () => {
+    const stopMirroringStyles = () => {
       disposeDocument();
       stopTrackingWindowButtons();
     };
-    pending = { window: child, dispose };
+    pending = { window: child, stopMirroringStyles };
     // A window closed while it gets ready never reports its styles as loaded.
     const closed = new Promise<"closed">((resolve) => {
       child.addEventListener("pagehide", () => resolve("closed"), { once: true });
@@ -251,7 +252,7 @@ export async function openThreadPopout(
       chat: createPopoutContainer(child.document),
       popups: createPopoutContainer(child.document),
       ChatView: ready[0].ChatView,
-      dispose,
+      stopMirroringStyles,
     };
     // The user closing the window returns the thread to the main window.
     child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
@@ -266,7 +267,7 @@ export async function openThreadPopout(
     return true;
   } finally {
     // Also when the chat fails to load, which `popOutThread` reports.
-    pending?.dispose();
+    pending?.stopMirroringStyles();
     pending?.window.close();
     opening.delete(key);
     cancelPendingOpens.delete(cancel);
@@ -291,6 +292,6 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
       workingKey: state.workingKey === popout.key ? null : state.workingKey,
     };
   });
-  popout.dispose();
+  popout.stopMirroringStyles();
   popout.window.close();
 }
