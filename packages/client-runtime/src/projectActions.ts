@@ -1,4 +1,4 @@
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import {
   PROJECT_ACTION_THREAD_PREFIX,
   TERMINAL_WRITE_MAX_LENGTH,
@@ -19,6 +19,8 @@ import {
   resolveProjectScripts,
 } from "@t3tools/shared/projectScripts";
 import { writeTerminalInitialInput } from "./state/terminalInput.ts";
+import type { EnvironmentConnectionSummary } from "./state/presentation.ts";
+import { sameData } from "./state/sameData.ts";
 import type { EnvironmentProject } from "./state/models.ts";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -36,48 +38,65 @@ export interface RemoteProjectActionGroup extends ProjectActionDestination {
   readonly scripts: ReadonlyArray<ProjectScript>;
 }
 
-export function remoteProjectActionGroups(input: {
-  readonly project: EnvironmentProject | null;
-  readonly projects: ReadonlyArray<EnvironmentProject>;
+type ActionEnvironment = Pick<
+  EnvironmentConnectionSummary,
+  "environmentId" | "environmentLabel" | "connectionState" | "isEnabled"
+>;
+
+interface ActionGroupKey {
+  readonly source: EnvironmentId;
+  readonly logicalKey: string;
   readonly grouping: ProjectGroupingSettings;
-  readonly environments: ReadonlyArray<{
-    readonly environmentId: EnvironmentId;
-    readonly label: string;
-    readonly connected: boolean;
-    readonly settings: ServerSettings | null;
-  }>;
-}): ReadonlyArray<RemoteProjectActionGroup> {
-  const { project } = input;
-  if (!project || project.isScratch) return [];
-  const logicalKey = deriveLogicalProjectKeyFromSettings(project, input.grouping);
-  return input.environments
-    .flatMap((environment) => {
-      if (
-        environment.environmentId === project.environmentId ||
-        !environment.connected ||
-        !environment.settings
-      )
-        return [];
-      const destination = input.projects.find(
-        (candidate) =>
-          candidate.environmentId === environment.environmentId &&
-          deriveLogicalProjectKeyFromSettings(candidate, input.grouping) === logicalKey,
-      );
-      if (!destination) return [];
-      const scripts = resolveProjectScripts(environment.settings, destination);
-      return scripts.length === 0
-        ? []
-        : [
-            {
-              environmentId: destination.environmentId,
-              environmentLabel: environment.label,
-              projectId: destination.id,
-              projectCwd: destination.workspaceRoot,
-              scripts,
-            },
-          ];
-    })
-    .sort((a, b) => a.environmentLabel.localeCompare(b.environmentLabel));
+}
+
+export function createRemoteProjectActionGroupsAtom(input: {
+  readonly projectsAtom: Atom.Atom<ReadonlyArray<EnvironmentProject>>;
+  readonly environmentsAtom: Atom.Atom<ReadonlyArray<ActionEnvironment>>;
+  readonly settingsValueAtom: (id: EnvironmentId) => Atom.Atom<ServerSettings | null>;
+}) {
+  const groups = Atom.family(({ source, logicalKey, grouping }: ActionGroupKey) =>
+    Atom.make((get): ReadonlyArray<RemoteProjectActionGroup> => {
+      const projects = get(input.projectsAtom);
+      const result: RemoteProjectActionGroup[] = [];
+      for (const environment of get(input.environmentsAtom)) {
+        const { environmentId, environmentLabel } = environment;
+        if (
+          environmentId === source ||
+          !environment.isEnabled ||
+          environment.connectionState !== "connected"
+        ) {
+          continue;
+        }
+        const destination = projects.find(
+          (candidate) =>
+            candidate.environmentId === environmentId &&
+            deriveLogicalProjectKeyFromSettings(candidate, grouping) === logicalKey,
+        );
+        if (!destination) continue;
+        const settings = get(input.settingsValueAtom(environmentId));
+        if (!settings) continue;
+        const scripts = resolveProjectScripts(settings, destination);
+        if (scripts.length === 0) continue;
+        result.push({
+          environmentId,
+          environmentLabel,
+          projectId: destination.id,
+          projectCwd: destination.workspaceRoot,
+          scripts,
+        });
+      }
+      return result.sort((a, b) => a.environmentLabel.localeCompare(b.environmentLabel));
+    }).pipe(Atom.withEquality(sameData)),
+  );
+  const empty = Atom.make<ReadonlyArray<RemoteProjectActionGroup>>([]);
+  return (project: EnvironmentProject | null, grouping: ProjectGroupingSettings) =>
+    !project || project.isScratch
+      ? empty
+      : groups({
+          source: project.environmentId,
+          logicalKey: deriveLogicalProjectKeyFromSettings(project, grouping),
+          grouping,
+        });
 }
 
 // Terminals need a stable destination-owned namespace even when that project has no threads.

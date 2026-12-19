@@ -313,12 +313,11 @@ export const PersistentThreadTerminalPanel = memo(function PersistentThreadTermi
   const launchContext = target
     ? { cwd: target.projectCwd, worktreePath: null }
     : ownerLaunchContext;
-  const destinationConfig = useAtomValue(
-    serverEnvironment.configValueAtom(threadRef.environmentId),
-  );
-  const keybindings = target
-    ? (destinationConfig?.keybindings ?? ownerKeybindings)
-    : ownerKeybindings;
+  const keybindings =
+    useAtomValue(
+      serverEnvironment.configValueAtom(target?.environmentId ?? null),
+      (config) => config?.keybindings,
+    ) ?? ownerKeybindings;
   const serverWorkspace = useThreadWorkspace(threadRef);
   const draftThread = useComposerDraftStore((store) => store.getDraftThreadByRef(threadRef));
   const projectRef = target
