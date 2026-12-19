@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   launchProjectAction,
-  remoteProjectActionGroups,
+  createRemoteProjectActionGroupsAtom,
   type RemoteProjectActionGroup,
 } from "@t3tools/client-runtime/project-actions";
 import {
@@ -15,8 +15,9 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { randomUUID } from "~/lib/utils";
 import { focusActivePanelTerminal } from "~/lib/terminalFocus";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useProjects } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { environmentSummaries } from "~/state/presentation";
+import { environmentProjects } from "~/state/projects";
+import { serverEnvironment } from "~/state/server";
 import { terminalEnvironment } from "~/state/terminal";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { isolateName } from "~/lib/projectActionLabels";
@@ -25,24 +26,20 @@ import { ProjectScriptMenuLabel } from "./ProjectScriptMenuLabel";
 import { MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "./ui/menu";
 import { toastManager } from "./ui/toast";
 
+const remoteProjectActionGroups = createRemoteProjectActionGroupsAtom({
+  projectsAtom: environmentProjects.projectsAtom,
+  environmentsAtom: environmentSummaries.environmentsAtom,
+  settingsValueAtom: serverEnvironment.settingsValueAtom,
+});
+
 export function useRemoteProjectActions(environmentId: EnvironmentId, projectId: ProjectId) {
-  const projects = useProjects();
-  const { environments } = useEnvironments();
+  const project = useAtomValue(environmentProjects.projectsAtom, (projects) =>
+    projects.find(
+      (candidate) => candidate.environmentId === environmentId && candidate.id === projectId,
+    ),
+  );
   const grouping = useClientSettings(selectProjectGroupingSettings);
-  return remoteProjectActionGroups({
-    project:
-      projects.find(
-        (project) => project.environmentId === environmentId && project.id === projectId,
-      ) ?? null,
-    projects,
-    grouping,
-    environments: environments.map((environment) => ({
-      environmentId: environment.environmentId,
-      label: environment.label,
-      connected: environment.connection.phase === "connected",
-      settings: environment.serverConfig?.settings ?? null,
-    })),
-  });
+  return useAtomValue(remoteProjectActionGroups(project ?? null, grouping));
 }
 
 export function RemoteProjectActionItems(props: {

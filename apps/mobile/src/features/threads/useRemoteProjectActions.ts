@@ -7,7 +7,7 @@ import { useGT } from "gt-react-native";
 import {
   launchProjectAction,
   projectActionThreadId,
-  remoteProjectActionGroups,
+  createRemoteProjectActionGroupsAtom,
   type RemoteProjectActionGroup,
 } from "@t3tools/client-runtime/project-actions";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -16,12 +16,19 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectScript } from "@t3tools/contracts";
-import { useProjects, useServerConfigs } from "../../state/entities";
+import { environmentProjects } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
-import { useWorkspaceEnvironments } from "../../state/workspace";
+import { workspaceConnections } from "../../state/workspace";
 import { terminalEnvironment } from "../../state/terminal";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { uuidv4 } from "../../lib/uuid";
+
+const remoteProjectActionGroups = createRemoteProjectActionGroupsAtom({
+  projectsAtom: environmentProjects.projectsAtom,
+  environmentsAtom: workspaceConnections.environmentsAtom,
+  settingsValueAtom: serverEnvironment.settingsValueAtom,
+});
 
 const actionPermissions = Atom.family((key: string) => {
   const ids: ReadonlyArray<EnvironmentId> = JSON.parse(key);
@@ -31,23 +38,10 @@ const actionPermissions = Atom.family((key: string) => {
 });
 
 export function useRemoteProjectActions(project: EnvironmentProject | null) {
-  const projects = useProjects();
-  const environments = useWorkspaceEnvironments();
-  const configs = useServerConfigs();
   const grouping = useMobileProjectGroupingSettings();
   const navigation = useNavigation();
   const gt = useGT();
-  const groups = remoteProjectActionGroups({
-    project,
-    projects,
-    grouping,
-    environments: environments.map((environment) => ({
-      environmentId: environment.environmentId,
-      label: environment.environmentLabel,
-      connected: environment.connectionState === "connected" && environment.isEnabled,
-      settings: configs.get(environment.environmentId)?.settings ?? null,
-    })),
-  });
+  const groups = useAtomValue(remoteProjectActionGroups(project, grouping));
   const permissionKey = JSON.stringify(groups.map((group) => group.environmentId));
   const permissions = useAtomValue(actionPermissions(permissionKey));
   const open = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
