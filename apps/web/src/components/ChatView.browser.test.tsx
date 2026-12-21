@@ -38,6 +38,7 @@ import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
+  clearComposerDraftsEnvironment,
   composerFileNeedsReattach,
   DraftId,
   readComposerDraftPrompt,
@@ -1188,9 +1189,15 @@ it("recovers a saved voice recording from IndexedDB when reloaded mid-upload", a
   await expect.element(page.getByText("Attach again")).not.toBeInTheDocument();
 });
 
+async function setupSidebar() {
+  await page.viewport(1400, 900);
+  // Drafts from earlier tests can shift the rows on mount and trigger the sidebar's click guard.
+  clearComposerDraftsEnvironment(ENVIRONMENT_ID);
+}
+
 // regression: #57058 clicking the open thread's sidebar row again left focus on the row
 it("clicking the open thread's sidebar row again keeps the composer ready to type", async () => {
-  await page.viewport(1400, 900);
+  await setupSidebar();
   const alpha = threadWithHistory("refocus-alpha", 1);
   const beta = threadWithHistory("refocus-beta", 1);
   using _environment = installFakeEnvironment([alpha, beta]);
@@ -1217,7 +1224,7 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
 });
 
 it("F2 right after clicking the open thread's sidebar row still starts its rename", async () => {
-  await page.viewport(1400, 900);
+  await setupSidebar();
   const alpha = threadWithHistory("rename-alpha", 1);
   const beta = threadWithHistory("rename-beta", 1);
   using _environment = installFakeEnvironment([alpha, beta]);
@@ -1252,7 +1259,7 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
 });
 
 it("a confirmed sidebar rename shows the new title while the server is saving it", async () => {
-  await page.viewport(1400, 900);
+  await setupSidebar();
   const thread = threadWithHistory("rename-pending", 1);
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
