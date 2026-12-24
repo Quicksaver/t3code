@@ -65,6 +65,7 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { createThreadArchiveActions } from "./createThreadArchiveActions";
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
@@ -113,6 +114,7 @@ export function useThreadActionMenu(input: {
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
+  const { attemptArchive } = createThreadArchiveActions({ archiveThread, confirmThreadArchive, m });
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast(m(msg("Failed to copy path")), error, m),
   });
@@ -385,30 +387,9 @@ export function useThreadActionMenu(input: {
         case "copy-thread-id":
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
           return;
-        case "archive": {
-          if (confirmThreadArchive) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
-          let didArchive = false;
-          const result = await archiveThread(threadRef, {
-            onArchived: () => {
-              didArchive = true;
-            },
-          });
-          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            failureToast(
-              didArchive
-                ? m(msg("Thread archived, but navigation failed"))
-                : m(msg("Failed to archive thread")),
-              squashAtomCommandFailure(result),
-              m,
-            );
-          }
+        case "archive":
+          await attemptArchive(threadRef);
           return;
-        }
         case "delete": {
           if (confirmThreadDelete) {
             const confirmed = await settlePromise(() =>

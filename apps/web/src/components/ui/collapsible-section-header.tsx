@@ -14,12 +14,15 @@ export function CollapsibleSectionHeader({
   tone = "muted",
   variant = "default",
   accessory,
+  trailing,
   ...buttonProps
 }: Omit<ComponentProps<"button">, "className" | "style" | "aria-expanded"> & {
   expanded?: boolean | undefined;
   tone?: keyof typeof tones;
   variant?: "default" | "panel";
   accessory?: ReactNode;
+  /** Interactive controls beside the toggle; rendered outside its button. */
+  trailing?: ReactNode;
 }) {
   const className = cn(
     "flex h-8 w-full items-center gap-2 rounded-md text-left text-xs font-medium",
@@ -27,6 +30,7 @@ export function CollapsibleSectionHeader({
       ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       : "select-none",
     variant === "panel" ? "ps-2 pe-2.5" : "px-2",
+    trailing != null && "min-w-0",
     tones[tone].label,
   );
   const content = (
@@ -46,13 +50,20 @@ export function CollapsibleSectionHeader({
       ) : null}
     </>
   );
-  if (expanded === undefined) {
-    return <div className={className}>{content}</div>;
-  }
+  const header =
+    expanded === undefined ? (
+      <div className={className}>{content}</div>
+    ) : (
+      <button {...buttonProps} type="button" aria-expanded={expanded} className={className}>
+        {content}
+      </button>
+    );
+  if (trailing == null) return header;
   return (
-    <button {...buttonProps} type="button" aria-expanded={expanded} className={className}>
-      {content}
-    </button>
+    <div className="flex h-8 w-full min-w-0 items-center">
+      {header}
+      {trailing}
+    </div>
   );
 }
 
