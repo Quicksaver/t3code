@@ -10225,7 +10225,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       );
     // Stricter than Stop's own check, which still decides for every child this leaves out. A child
     // with a missing or unreadable thread row is left out too. Cold storage saves the answer as
-    // `idleForStop`, so a clause added here needs a new marker name to recheck archived children.
+    // `idleForStop`, so a new clause that reads rows it moves needs a new marker name to recheck
+    // archived children.
     const selectIdleThreads = (candidates: Statement.Fragment) =>
       sql<{ readonly thread_id: string }>`
         SELECT t.thread_id
