@@ -7024,7 +7024,8 @@ describe("subagent lifecycle cascade", () => {
       outbox,
       cascade,
       drain: worker.drain(),
-      runOnce: worker.runOnce(),
+      // Terminal cleanup and cold storage precede the parent cascade in the fork.
+      runArchiveTeardown: worker.drain(2),
       markUsed,
       rename,
       renameAndKeep,
@@ -7104,7 +7105,7 @@ describe("subagent lifecycle cascade", () => {
           assert.equal(replay.sequence, result.sequence);
           assert.isTrue(
             Option.isNone(
-              yield* f.outbox.get("effect:delete:parent:cascade:app:thread-content.purge"),
+              yield* f.outbox.get("effect:delete:parent:cascade:app:thread.storage-purge"),
             ),
           );
         }
@@ -7646,7 +7647,7 @@ describe("subagent lifecycle cascade", () => {
   const delayedArchive = Effect.gen(function* () {
     const f = yield* fixture;
     yield* f.commit("archive");
-    yield* f.runOnce;
+    yield* f.runArchiveTeardown;
     const claimed = Option.getOrThrow(yield* f.outbox.claimNext({ workerId: "delayed" }));
     assert.equal(claimed.request.type, "subagent-threads.cascade");
     yield* f.outbox.retry({
@@ -7663,7 +7664,7 @@ describe("subagent lifecycle cascade", () => {
       yield* f.commit("delete");
       assert.equal((yield* f.cascade).status, "cancelled");
       yield* f.drain;
-      const purge = yield* f.outbox.get("effect:delete:parent:thread-content.purge");
+      const purge = yield* f.outbox.get("effect:delete:parent:thread.storage-purge");
       assert.equal(Option.getOrThrow(purge).status, "succeeded");
     }).pipe(Effect.provide(layerTest)),
   );
@@ -7808,7 +7809,7 @@ describe("subagent lifecycle cascade", () => {
       const { sequence: cutoff } = yield* f
         .commit("archive")
         .pipe(Effect.provideService(DispatchModeLimit, limit));
-      yield* f.runOnce;
+      yield* f.runArchiveTeardown;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const archiveId = CommandId.make("archive:parent");
       yield* orchestrator
