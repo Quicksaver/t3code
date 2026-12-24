@@ -3174,6 +3174,20 @@ it.effect("lists as idle only the delegated children Stop has nothing to do for"
       store.isIdleForStop(childId(state)),
     );
     assert.deepEqual(idle, ["finished"]);
+
+    // Idle while hot, but this provider thread can't be traced once the node moves.
+    const finishedId = childId("finished");
+    const owner = makeNode(finishedId, NodeId.make("node:owner"), now, { status: "completed" });
+    yield* store.apply(nodeUpdatedEvent("node:owner", owner));
+    yield* store.apply(
+      backgroundTask(finishedId, {
+        appThreadId: null,
+        ownerNodeId: owner.id,
+        pendingBackgroundTasks: [],
+      }),
+    );
+    assert.deepEqual([...(yield* store.listIdleAppOwnedChildThreadIds(parentId))], [finishedId]);
+    assert.isFalse(yield* store.isIdleForStop(finishedId));
   }).pipe(Effect.provide(layerTest)),
 );
 
