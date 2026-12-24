@@ -1871,6 +1871,9 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "runningSubagentCount"
   >;
 
+/** SQL over `thread_archive_manifests`: the thread's conversation rows live in its cold bundle. */
+export const COLD_MANIFEST_SQL = "status IN ('moving', 'cold')";
+
 // Shell fields derived from child rows. ThreadColdStorage freezes them when
 // the rows move to cold storage; the thread payload stays live.
 const COLD_SHELL_DERIVED_FIELDS = [
@@ -10265,8 +10268,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ELSE 0 END
           AND NOT EXISTS (
             -- An archived child's runs and items may exist only in its cold bundle.
-            SELECT 1 FROM thread_archive_manifests AS manifest
-            WHERE manifest.thread_id = t.thread_id AND manifest.status IN ('moving', 'cold')
+            SELECT 1 FROM thread_archive_manifests
+            WHERE thread_id = t.thread_id AND ${sql.literal(COLD_MANIFEST_SQL)}
           )
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_subagents AS nested
@@ -13274,7 +13277,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               t.updated_at,
               CASE WHEN t.archived_at IS NOT NULL THEN (
                 SELECT shell_json FROM thread_archive_manifests
-                WHERE thread_id = t.thread_id AND status IN ('moving', 'cold')
+                WHERE thread_id = t.thread_id AND ${sql.literal(COLD_MANIFEST_SQL)}
               ) END AS cold_shell_json,
               ${inheritsShellHistory} AS inherits_history,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,

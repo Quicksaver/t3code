@@ -416,7 +416,7 @@ const make = Effect.gen(function* () {
   const coldThreadIds = new Set(
     (
       (yield* sql.unsafe(
-        `SELECT thread_id FROM thread_archive_manifests WHERE status IN ('moving', 'cold')`,
+        `SELECT thread_id FROM thread_archive_manifests WHERE ${ProjectionStore.COLD_MANIFEST_SQL}`,
       )) as ReadonlyArray<SqlRow>
     ).map((row) => String(row.thread_id)),
   );
