@@ -579,8 +579,10 @@ it.effect.each(["root", "nested", "worktree"] as const)(
         const statusFiber = yield* driver
           .statusDetailsLocal(statusCwd)
           .pipe(Effect.result, Effect.forkChild);
-        assert.isTrue(yield* Queue.take(lockChecks));
-        yield* TestClock.adjust("1 second");
+        for (let second = 0; second < 4; second++) {
+          assert.isTrue(yield* Queue.take(lockChecks));
+          yield* TestClock.adjust("1 second");
+        }
         const result = yield* Fiber.join(statusFiber);
         assert.isTrue(yield* Queue.take(lockChecks));
         assert.isTrue(Result.isFailure(result));
@@ -589,8 +591,14 @@ it.effect.each(["root", "nested", "worktree"] as const)(
       assert.isFalse(yield* fs.exists(runsPath));
       assert.isTrue(yield* fs.exists(lockPath));
 
-      yield* fs.remove(lockPath);
       const statusFiber = yield* driver.statusDetailsLocal(statusCwd).pipe(Effect.forkChild);
+      for (let second = 0; second < 3; second++) {
+        assert.isTrue(yield* Queue.take(lockChecks));
+        yield* TestClock.adjust("1 second");
+      }
+      assert.isTrue(yield* Queue.take(lockChecks));
+      yield* fs.remove(lockPath);
+      yield* TestClock.adjust("1 second");
       assert.isFalse(yield* Queue.take(lockChecks));
       const status = yield* Fiber.join(statusFiber);
       assert.isFalse(status.hasWorkingTreeChanges);
