@@ -5165,11 +5165,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             }),
         ),
       );
-      if (yield* indexIsLocked) {
-        // Other status readers can briefly lock the index while refreshing its cache.
-        // Give them time to finish without running clean filters against a locked index.
+      // Other status readers can briefly lock the index while refreshing its cache.
+      // Give them time to finish without running clean filters against a locked index.
+      // On Windows, releaseIndexLock can keep retrying for just over three seconds.
+      for (let waitedSeconds = 0; yield* indexIsLocked; waitedSeconds++) {
+        if (waitedSeconds === 4) return yield* lockError;
         yield* Effect.sleep("1 second");
-        if (yield* indexIsLocked) return yield* lockError;
       }
     }
     const hardenedStatusConfig: { readonly args: readonly string[]; readonly stamp?: string } = {
