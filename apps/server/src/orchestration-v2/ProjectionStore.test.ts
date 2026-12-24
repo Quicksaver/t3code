@@ -3169,6 +3169,11 @@ it.effect("lists as idle only the delegated children Stop has nothing to do for"
       [...(yield* store.listIdleAppOwnedChildThreadIds(parentId))],
       [childId("finished")],
     );
+    // Cold storage saves this answer when it moves a child's rows.
+    const idle = yield* Effect.filter(Object.keys(states), (state) =>
+      store.isIdleForStop(childId(state)),
+    );
+    assert.deepEqual(idle, ["finished"]);
   }).pipe(Effect.provide(layerTest)),
 );
 

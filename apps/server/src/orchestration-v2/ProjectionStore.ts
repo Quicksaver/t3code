@@ -940,6 +940,8 @@ export interface ProjectionStoreV2Shape {
   readonly listIdleAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  /** Whether Stop can still skip a child after its conversation rows move to cold storage. */
+  readonly isIdleForStop: (threadId: ThreadId) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** The thread that delegated this app-owned task. */
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
@@ -10222,15 +10224,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
     // Stricter than Stop's own check, which still decides for every child this leaves out. A child
-    // with a missing or unreadable thread row is left out too.
-    const listIdleAppOwnedChildThreadIds: ProjectionStoreV2Shape["listIdleAppOwnedChildThreadIds"] =
-      (threadId) =>
-        sql<{ readonly thread_id: string }>`
+    // with a missing or unreadable thread row is left out too. Cold storage saves the answer as
+    // `idleForStop`, so a clause added here needs a new marker name to recheck archived children.
+    const selectIdleThreads = (candidates: Statement.Fragment) =>
+      sql<{ readonly thread_id: string }>`
         SELECT t.thread_id
-        FROM (
-          SELECT DISTINCT child_thread_id FROM orchestration_v2_projection_subagents
-          WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
-        ) AS child
+        FROM (${candidates}) AS child
         CROSS JOIN orchestration_v2_projection_threads AS t ON t.thread_id = child.child_thread_id
         WHERE CASE WHEN json_valid(t.payload_json)
             THEN COALESCE(json_type(t.payload_json, '$.limitRecovery'), 'null') = 'null'
@@ -10242,9 +10241,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
             ELSE 0 END
           AND NOT EXISTS (
-            -- An archived child's runs and items may exist only in its cold bundle.
+            -- A cold child's runs and items are in its bundle. Without the marker saved when
+            -- they moved, Stop has to restore and check them.
             SELECT 1 FROM thread_archive_manifests
             WHERE thread_id = t.thread_id AND ${sql.literal(COLD_MANIFEST_SQL)}
+              AND CASE WHEN json_valid(shell_json)
+                THEN json_type(shell_json, '$.idleForStop') END IS NOT 'true'
           )
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_subagents AS nested
@@ -10285,10 +10287,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 INDEXED BY orchestration_v2_projection_provider_threads_pending_tasks_idx
               WHERE owner_node_id IS NOT NULL AND ${providerThreadHasPendingBackgroundTasks}
             )
-          )`.pipe(
+          )`;
+    const listIdleAppOwnedChildThreadIds: ProjectionStoreV2Shape["listIdleAppOwnedChildThreadIds"] =
+      (threadId) =>
+        selectIdleThreads(sql`
+          SELECT DISTINCT child_thread_id FROM orchestration_v2_projection_subagents
+          WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
+        `).pipe(
           Effect.map((rows) => rows.map((row) => ThreadId.make(row.thread_id))),
           Effect.mapError(controlReadError(threadId)),
         );
+    // Provider threads stay hot, but one owned by a node can't be traced to this thread once its
+    // nodes have moved, so background work it starts later would go unseen.
+    const isIdleForStop: ProjectionStoreV2Shape["isIdleForStop"] = (threadId) =>
+      sql`${selectIdleThreads(sql`SELECT ${threadId} AS child_thread_id`)}
+          AND NOT EXISTS (${nodesOwningProviderThreads(threadId)})`.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(controlReadError(threadId)),
+      );
     // Subagents and side chats share their parent's root, so the root index bounds the read.
     const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
       sql<{ readonly thread_id: string; readonly parent_thread_id: string }>`SELECT
@@ -15190,6 +15206,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       listIdleAppOwnedChildThreadIds: readOnReader(listIdleAppOwnedChildThreadIds),
+      // Cold storage calls this inside its write transaction.
+      isIdleForStop,
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),

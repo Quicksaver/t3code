@@ -946,41 +946,57 @@ it.effect("Force stop restores a cold completed run before checking its requeste
   }).pipe(Effect.provide(FileTestLayer)),
 );
 
-it.effect("stops a cold child with recoverable work after its parent returns", () =>
+it.effect("restores only the cold children Stop may have work for after their parent returns", () =>
   Effect.gen(function* () {
     const cold = yield* ThreadColdStorage.ThreadColdStorage;
+    const sql = yield* SqlClient.SqlClient;
     const { threadId: parentId } = yield* seedArchivedThread("stop-parent");
-    const { threadId: childId } = yield* seedArchivedThread("stop-child", {
-      runStatus: "failed",
-      lineage: {
-        parentThreadId: parentId,
-        rootThreadId: parentId,
-        relationshipToParent: "subagent",
-      },
-    });
-    const now = yield* DateTime.now;
-    yield* commit(parentId, "stop-parent:completed-task", [
-      {
-        id: EventId.make("event:stop-parent:completed-task"),
-        type: "subagent.updated",
-        threadId: parentId,
-        occurredAt: now,
-        payload: {
-          ...delegatedTask(parentId, childId, now),
-          status: "completed",
-          completedAt: now,
+    const seedColdChild = Effect.fnUntraced(function* (
+      key: string,
+      runStatus: "completed" | "failed",
+    ) {
+      const { threadId } = yield* seedArchivedThread(key, {
+        runStatus,
+        lineage: {
+          parentThreadId: parentId,
+          rootThreadId: parentId,
+          relationshipToParent: "subagent",
         },
-      },
-    ]);
-    yield* cold.archive(childId, Effect.void);
-    assert.equal(yield* manifestStatus(childId), "cold");
+      });
+      const now = yield* DateTime.now;
+      yield* commit(parentId, `stop-parent:${key}`, [
+        {
+          id: EventId.make(`event:stop-parent:${key}`),
+          type: "subagent.updated",
+          threadId: parentId,
+          occurredAt: now,
+          payload: {
+            ...delegatedTask(parentId, threadId, now),
+            status: "completed",
+            completedAt: now,
+          },
+        },
+      ]);
+      yield* cold.archive(threadId, Effect.void);
+      assert.equal(yield* manifestStatus(threadId), "cold");
+      return threadId;
+    });
+    const childId = yield* seedColdChild("stop-child", "failed");
+    const idleId = yield* seedColdChild("stop-idle", "completed");
+    // Archived before cold storage saved whether Stop can skip the child.
+    const unmarkedId = yield* seedColdChild("stop-unmarked", "completed");
+    yield* sql`UPDATE thread_archive_manifests
+      SET shell_json = json_remove(shell_json, '$.idleForStop') WHERE thread_id = ${unmarkedId}`;
     const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const commandId = CommandId.make("command:stop-parent:stop");
     yield* cold.archive(parentId, Effect.void);
     yield* Effect.gen(function* () {
       const management = yield* ThreadManagementService.ThreadManagementService;
       yield* management.getThreadRecords(parentId, []);
-      assert.deepEqual(yield* management.listAppOwnedChildThreadIds(parentId), [childId]);
+      assert.sameMembers(
+        [...(yield* management.listAppOwnedChildThreadIds(parentId))],
+        [childId, idleId, unmarkedId],
+      );
       assert.equal(yield* manifestStatus(parentId), "cold");
       yield* management.getThreadSnapshot(parentId);
       assert.equal(yield* manifestStatus(parentId), "restored");
@@ -997,8 +1013,13 @@ it.effect("stops a cold child with recoverable work after its parent returns", (
         commandId,
       });
     }).pipe(Effect.provide(managementLayer));
-    const receipt = yield* receipts.getByCommandId(CommandId.make(`${commandId}:stop:${childId}`));
-    assert.equal(Option.getOrThrow(receipt).status, "accepted");
+    const stopReceipt = (threadId: ThreadId) =>
+      receipts.getByCommandId(CommandId.make(`${commandId}:stop:${threadId}`));
+    assert.equal(Option.getOrThrow(yield* stopReceipt(childId)).status, "accepted");
+    assert.isTrue(Option.isNone(yield* stopReceipt(idleId)));
+    assert.equal(yield* manifestStatus(idleId), "cold");
+    assert.isTrue(Option.isNone(yield* stopReceipt(unmarkedId)));
+    assert.equal(yield* manifestStatus(unmarkedId), "restored");
   }).pipe(Effect.provide(FileTestLayer)),
 );
 
