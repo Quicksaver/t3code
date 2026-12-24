@@ -5,8 +5,6 @@ import { LegendList } from "@legendapp/list/react-native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
-import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import type { MenuAction, NativeActionEvent } from "@react-native-menu/menu";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { IconButton } from "../../components/ui/IconButton";
@@ -28,13 +26,11 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useNowMinuteMs } from "../../lib/clock";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { MOBILE_SHAPE } from "../../lib/designTokens";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
-import { useServerConfigs } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import {
@@ -57,7 +53,6 @@ type ArchivedThreadListItem =
       readonly kind: "project";
       readonly key: string;
       readonly environmentLabel: string | null;
-      readonly environmentMachine: EnvironmentMachineKind;
       readonly expanded: boolean;
       readonly group: ArchivedThreadGroup;
       readonly isSearching: boolean;
@@ -195,7 +190,6 @@ function ArchivedSortButton(props: {
 function ProjectGroupHeader(props: {
   readonly isFirst: boolean;
   readonly environmentLabel: string | null;
-  readonly environmentMachine: EnvironmentMachineKind;
   readonly expanded: boolean;
   readonly group: ArchivedThreadGroup;
   readonly isBusy: boolean;
@@ -207,6 +201,7 @@ function ProjectGroupHeader(props: {
   readonly sort: ArchivedThreadSortState;
 }) {
   const gt = useGT();
+  const symbolOf = useEnvironmentSymbol();
   const canOperateProject = useEnvironmentScope(
     props.group.project.environmentId,
     AuthOrchestrationOperateScope,
@@ -278,10 +273,11 @@ function ProjectGroupHeader(props: {
               accessory={
                 <View className="flex-row items-center gap-2">
                   {props.environmentLabel ? (
-                    <EnvironmentMachineSymbol
-                      kind={props.environmentMachine}
+                    <SymbolView
+                      name={symbolOf(props.group.project.environmentId)}
                       size={14}
                       tintColorClassName="accent-icon-muted"
+                      type="monochrome"
                     />
                   ) : null}
                   <SymbolView
@@ -534,7 +530,6 @@ export function ArchivedThreadsScreen(props: {
       ),
     [props.environments],
   );
-  const serverConfigs = useServerConfigs();
   const isSearching = props.searchQuery.trim().length > 0;
   const listItems = useMemo<ReadonlyArray<ArchivedThreadListItem>>(() => {
     const items: ArchivedThreadListItem[] = [];
@@ -546,9 +541,6 @@ export function ArchivedThreadsScreen(props: {
         kind: "project",
         key: `${group.key}:project`,
         environmentLabel,
-        environmentMachine: resolveEnvironmentMachineKind(
-          serverConfigs.get(group.project.environmentId) ?? null,
-        ),
         expanded,
         group,
         isSearching,
@@ -577,7 +569,6 @@ export function ArchivedThreadsScreen(props: {
     busyThreadKeys,
     props.groups,
     reservedThreadKeys,
-    serverConfigs,
   ]);
   const toggleProject = useCallback((projectKey: string) => {
     setExpandedProjectKeys((current) => {
@@ -606,7 +597,6 @@ export function ArchivedThreadsScreen(props: {
         <ProjectGroupHeader
           isFirst={item.group.key === props.groups[0]?.key}
           environmentLabel={item.environmentLabel}
-          environmentMachine={item.environmentMachine}
           expanded={item.expanded}
           group={item.group}
           isBusy={item.isBusy}
