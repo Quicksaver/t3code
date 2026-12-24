@@ -319,6 +319,7 @@ describe("compact shell wire codec", () => {
     const archived = {
       schemaVersion: 1,
       snapshotSequence: 9,
+      eventLogId: "archive-run",
       projects: [makeProjectShell(projectA)],
       threads: [thread],
     };

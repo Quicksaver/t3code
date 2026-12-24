@@ -4593,6 +4593,7 @@ export const OrchestrationV2ArchivedShellSnapshot = withCompactShellWire(
   Schema.Struct({
     schemaVersion: PositiveInt,
     snapshotSequence: NonNegativeInt,
+    eventLogId: EventLogId,
     projects: Schema.Array(OrchestrationProjectShell),
     threads: Schema.Array(OrchestrationV2ThreadShell),
     compactShell: CompactShellMarker,

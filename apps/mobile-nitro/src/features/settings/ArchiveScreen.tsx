@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import {
   type ArchivedSnapshotEntry,
-  createArchivedThreadSnapshotsAtomFamily,
+  createArchivedThreadSnapshots,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
@@ -58,8 +58,9 @@ const archivedSnapshotAtom = (environmentId: EnvironmentId) =>
 // The trial has no thread-tag filter setting, so no tag hides a thread.
 const NO_HIDDEN_TAGS = Atom.make<ReadonlyArray<string> | null>(null);
 
-const archivedSnapshotsAtom = createArchivedThreadSnapshotsAtomFamily({
+const { snapshotsAtom: archivedSnapshotsAtom } = createArchivedThreadSnapshots({
   getSnapshotAtom: archivedSnapshotAtom,
+  getLiveShellAtom: environmentShell.stateValueAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   hiddenThreadKeysAtom: environmentThreadShells.hiddenThreadKeysAtom,
   liveThreadRefsAtom: environmentThreadShells.threadRefsAtom,
