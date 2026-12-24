@@ -712,7 +712,7 @@ Fresh archives enable incremental vacuum before WAL initialization. Cleanup recl
 
 ## Default Sidebar Archive Controls
 
-**Worktree branch:** `feat/sidebar-v2-archive-controls` at `dfa9aeda4b` above `base/main`.
+**Worktree branch:** `feat/sidebar-v2-archive-controls` at `d86c5f5eb5` above `base/main`.
 
 ### Archive lifecycle
 
@@ -734,7 +734,7 @@ Complete collection reads upstream’s `readVisibleThreadShells()` after the old
 
 Hidden tagged roots and delegated work following hidden parents stay out of Archive all. A delegated thread follows its parent's visibility even when its own tags differ. Parents outside the archive project scope or in another environment still determine visibility. While any environment hides tags, upstream also hides a child whose parent is not loaded. Preserve these semantics by reading the shared atom rather than filtering tags or parents within the archive scope.
 
-The loaded target set is the batch upper bound. `settledScopesRef` in `Sidebar.tsx` is refreshed in the layout effect and supplies the currently committed derived sidebar scope to `useSidebarArchiveActions.ts` after loading, reservation waits and confirmation, and before each mutation. Scope includes upstream's project grouping, readiness and route-reveal widening; reading the current router thread alone cannot replace it. Membership uses project identity, so loaded older rows qualify before React renders them.
+The loaded target set is the batch upper bound. `settledScopesRef` in `Sidebar.tsx` is refreshed in the layout effect and supplies the currently committed derived sidebar scope to `useSidebarArchiveActions.ts` after loading, reservation waits and confirmation, and before each mutation. Scope includes upstream's project grouping, readiness and route-reveal widening. Opening a thread outside the project filter adds that thread's project to the filter, or shows all projects when it has no pickable project, and Archive all follows the widened filter; reading the current router thread alone cannot replace it. Membership uses project identity, so loaded older rows qualify before React renders them.
 
 The coordinator freezes the confirmed subset. Scope narrowing removes targets; widening adds neither unloaded nor unconfirmed targets. The `isInScope` predicate in `useSidebarArchiveActions.ts` rereads upstream's hidden keys after loading, after reservation waits, after confirmation and before each mutation. A thread omitted from the confirmation subset because it is hidden cannot rejoin that batch when made visible during confirmation. Newly hidden targets are skipped. Before each Archive all mutation, the live shell must still exist, be visible, settled and unsnoozed, satisfy upstream's runtime rule and remain inside current scope. A stale or unmounted sidebar cannot archive a thread that left the shelf. The visibility constraint is specific to Archive all; individual and selected-thread archive keep their existing policies.
 
@@ -786,7 +786,7 @@ Each sidebar and chat-header archive uses the shared archive command. Completed 
 
 ## Cross-environment Project Actions
 
-**Worktree branch:** `feat/cross-environment-project-actions` at `ffef5de709` above `base/main`.
+**Worktree branch:** `feat/cross-environment-project-actions` at `3829f392f1` above `base/main`.
 
 ### Shared action selection and execution
 
@@ -810,6 +810,8 @@ For split destination launches on servers with conditional writes, all phases in
 
 ### Delayed destination focus
 
+A launch waits for the destination to open the terminal and accept the command before it shows the tab. `RemoteProjectActionItems.tsx` calls `startPanelOpen` at the click and opens the tab through the function it returns. If a workflow run starts showing the conversation during that wait, the tab opens in the conversation's panel and the app stays on the run's page. Calling `openTerminal` directly would leave that page. If a conversation becomes a side chat during launch, completion and focus resolve its current panel host.
+
 Side-chat and terminal focus share the active panel selector. The panel owner can differ from the destination terminal thread, so resolve both keys before focusing a launch. Upstream owns PowerShell input normalization and restores workspace focus. An expired panel request must leave focus in the destination terminal when the user has already moved there.
 
 `apps/web/src/lib/workspaceFocus.ts` marks synchronous fallback to main content in the owning document. When opening a panel removes the focused Scripts button, the composer can temporarily receive that fallback. `lib/terminalFocus.ts` preserves the explicit destination request until the lazy viewport mounts. Typing, clicking or explicitly focusing the composer still cancels it. `lib/terminalFocus.browser.test.ts` removes the focused control, waits for composer recovery and mounts the destination with and without intervening typing.
@@ -823,6 +825,10 @@ Single-close confirmation uses the owning window and original panel owner across
 ### Mobile
 
 `apps/mobile/src/features/threads/ThreadGitControls.tsx` uses the shared AppBar builder in `features/terminal/terminalMenu.ts`. Sessions and Open new terminal precede saved local actions and labeled destination groups. Without local terminal access, permitted destination groups remain available. Drafts expose no saved-thread actions.
+
+Each destination group in `terminalMenu.ts` is a submenu on iOS and Android, titled `From <environment>` with that environment's machine icon. `features/threads/useRemoteProjectActions.ts` gets the icons through upstream's `environmentSymbol`. It selects them from `presentationsAtom` as one string. The upstream `useEnvironmentSymbol` hook reads every saved environment's status, which would re-render the whole thread screen on each change. Do not set `inline` on these groups, because iOS draws an inline group's title without its icon. The icon reaches iOS through `convertMenu` in `native/V5StackHeader.ios.tsx`, which forwards the icon of every header submenu, including the pull request menus.
+
+On a macOS destination, a destination action can fail with a terminal resize error the first time that install opens a terminal. The command does not run, and launching it again works. On the first run of node-pty's `spawn-helper`, macOS security-scans it, which delays the shell by about 0.2 seconds. The launcher writes the command as soon as `terminal.open` returns. In the server, a write during the scan makes the PTY read side report end of file, so node-pty closes the terminal and the shell exits with code 126. Why the server gets that end of file is unknown: a standalone node-pty script does not. Unmodified upstream fails the same way for an immediate open and write, which is the sequence its web project actions use. Upstream's local mobile actions write later, after the terminal screen attaches and resizes, and do not fail. To reproduce, re-sign `spawn-helper` with a new ad-hoc identifier before a launch. The fix belongs in the server's terminal startup, so the branch leaves it alone.
 
 `features/threads/useRemoteProjectActions.ts` launches through the shared runtime. `features/terminal/ThreadTerminalRouteScreen.tsx` and `useTerminalExitNavigation.ts` preserve the destination project, environment and label through reconnect, terminal replacement and exit. Clipboard paste, selection, keyboard accessories, Android hardware input and native close operate on the selected destination. The final shell exit returns to the source conversation.
 
