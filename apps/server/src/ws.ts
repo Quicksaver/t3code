@@ -3724,6 +3724,7 @@ const layerWsRpc = (
             return {
               schemaVersion: threads.schemaVersion,
               snapshotSequence,
+              eventLogId: applicationEvents.eventLogId,
               projects: enriched.projects,
               threads: threads.archivedThreads,
               ...(input.compactShell === true ? { compactShell: true as const } : {}),
