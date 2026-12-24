@@ -10,13 +10,14 @@ import {
   createRemoteProjectActionGroupsAtom,
   type RemoteProjectActionGroup,
 } from "@t3tools/client-runtime/project-actions";
+import { environmentSymbol } from "@t3tools/client-runtime/machine-symbols";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectScript } from "@t3tools/contracts/project";
-import { useEnvironmentSymbol } from "../../state/environmentSymbol";
+import { environmentPresentations } from "../../state/presentation";
 import { environmentProjects } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
@@ -42,8 +43,11 @@ export function useRemoteProjectActions(project: EnvironmentProject | null) {
   const grouping = useMobileProjectGroupingSettings();
   const navigation = useNavigation();
   const gt = useGT();
-  const symbolOf = useEnvironmentSymbol();
   const groups = useAtomValue(remoteProjectActionGroups(project, grouping));
+  // One string, so status changes on any saved environment do not re-render the thread screen.
+  const icons = useAtomValue(environmentPresentations.presentationsAtom, (presentations) =>
+    groups.map((group) => environmentSymbol(presentations, group.environmentId)).join("\n"),
+  ).split("\n");
   const permissionKey = JSON.stringify(groups.map((group) => group.environmentId));
   const permissions = useAtomValue(actionPermissions(permissionKey));
   const open = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
@@ -71,9 +75,9 @@ export function useRemoteProjectActions(project: EnvironmentProject | null) {
     });
   };
   return {
-    groups: groups.map((group) => ({
+    groups: groups.map((group, index) => ({
       ...group,
-      icon: symbolOf(group.environmentId),
+      icon: icons[index]!,
       canRun: permissions.has(group.environmentId),
     })),
     run,
