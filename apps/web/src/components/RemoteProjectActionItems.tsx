@@ -16,7 +16,7 @@ import { useGT } from "gt-react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { randomUUID } from "~/lib/utils";
 import { focusActivePanelTerminal } from "~/lib/terminalFocus";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { environmentSummaries } from "~/state/presentation";
 import { environmentProjects } from "~/state/projects";
 import { serverEnvironment } from "~/state/server";
@@ -57,6 +57,7 @@ export function RemoteProjectActionItems(props: {
   const write = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
   const close = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
   const run = async (script: ProjectScript) => {
+    const openPanel = startPanelOpen();
     const terminalId = `action-${randomUUID()}`;
     const result = await launchProjectAction(group, script, terminalId, { open, write, close });
     if (result._tag === "Failure") {
@@ -71,13 +72,15 @@ export function RemoteProjectActionItems(props: {
       }
       return;
     }
-    useRightPanelStore.getState().openTerminal(threadRef, terminalId, {
-      environmentId: group.environmentId,
-      environmentLabel: group.environmentLabel,
-      projectId: group.projectId,
-      projectCwd: group.projectCwd,
-      label: `${script.name} · ${group.environmentLabel}`,
-    });
+    openPanel(() =>
+      useRightPanelStore.getState().openTerminal(threadRef, terminalId, {
+        environmentId: group.environmentId,
+        environmentLabel: group.environmentLabel,
+        projectId: group.projectId,
+        projectCwd: group.projectCwd,
+        label: `${script.name} · ${group.environmentLabel}`,
+      }),
+    );
     focusActivePanelTerminal(threadRef);
   };
   return (
