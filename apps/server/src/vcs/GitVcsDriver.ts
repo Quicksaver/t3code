@@ -61,6 +61,7 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
+import { type GitCommandTimeoutOverride, resolveGitCommandTimeoutMs } from "./GitCommandTimeout.ts";
 import {
   IN_PROCESS_INDEX_DIFF_MAX_BYTES,
   IN_PROCESS_INDEX_MAX_BYTES,
@@ -79,7 +80,7 @@ export interface ExecuteGitInput {
   readonly stdin?: string | Uint8Array;
   readonly env?: NodeJS.ProcessEnv;
   readonly allowNonZeroExit?: boolean;
-  readonly timeoutMs?: number | null;
+  readonly timeoutMs?: GitCommandTimeoutOverride;
   readonly maxOutputBytes?: number;
   readonly appendTruncationMarker?: boolean;
   /** With appendTruncationMarker, line callbacks continue beyond the buffer cap for progress-only consumers. */
@@ -89,6 +90,8 @@ export interface ExecuteGitInput {
   readonly progress?: ExecuteGitProgress;
   /** Writes .git/config, which every worktree shares and Git locks without waiting. */
   readonly writesSharedConfig?: boolean;
+  /** Read-only working tree scan. Discard LFS clean-filter writes when the command ends. */
+  readonly privateLfs?: boolean;
   /** A push: the one command `RepositoryHooks` "approved-push" lets run the repository's hooks. */
   readonly pushes?: boolean;
   /** Background work the server could skip: on Linux the OOM killer takes it before agents. */
@@ -659,7 +662,13 @@ export class GitVcsDriver extends Context.Service<
     ) => Effect.Effect<VcsSwitchRefResult, GitCommandError>;
     readonly initRepo: (input: VcsInitInput) => Effect.Effect<void, GitCommandError>;
     /** Drops cached refs after something outside this driver changed them, such as a clone into `cwd`. */
-    readonly invalidateRefs: (cwd: string) => Effect.Effect<void>;
+    readonly invalidateRefs: (
+      cwd: string,
+      options?: {
+        /** Expire the cached branch lists without advancing the poll revision. */
+        readonly listOnly?: boolean;
+      },
+    ) => Effect.Effect<void>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
   }
 >()("t3/vcs/GitVcsDriver") {}
@@ -810,7 +819,7 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
       ...(options?.allowNonZeroExit !== undefined
         ? { allowNonZeroExit: options.allowNonZeroExit }
         : {}),
-      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      timeoutMs: resolveGitCommandTimeoutMs(args, options?.timeoutMs),
       ...(options?.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}),
       ...(options?.outputMode !== undefined ? { outputMode: options.outputMode } : {}),
       ...(options?.appendTruncationMarker !== undefined
