@@ -17,7 +17,7 @@ layer("161_TimelineHistoryReadIndexes", (it) => {
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* runMigrations({ toMigrationInclusive: 160 });
+        yield* runMigrations({ toMigrationInclusive: 182 });
 
         const upsertItem = (
           id: string,
