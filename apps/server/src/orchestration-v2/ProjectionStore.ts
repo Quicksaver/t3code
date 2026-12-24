@@ -10264,6 +10264,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
             ELSE 0 END
           AND NOT EXISTS (
+            -- An archived child's runs and items may exist only in its cold bundle.
+            SELECT 1 FROM thread_archive_manifests AS manifest
+            WHERE manifest.thread_id = t.thread_id AND manifest.status IN ('moving', 'cold')
+          )
+          AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_subagents AS nested
             WHERE nested.thread_id = t.thread_id
           )
