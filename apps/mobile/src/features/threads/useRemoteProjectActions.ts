@@ -16,6 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectScript } from "@t3tools/contracts/project";
+import { useEnvironmentSymbol } from "../../state/environmentSymbol";
 import { environmentProjects } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
@@ -41,6 +42,7 @@ export function useRemoteProjectActions(project: EnvironmentProject | null) {
   const grouping = useMobileProjectGroupingSettings();
   const navigation = useNavigation();
   const gt = useGT();
+  const symbolOf = useEnvironmentSymbol();
   const groups = useAtomValue(remoteProjectActionGroups(project, grouping));
   const permissionKey = JSON.stringify(groups.map((group) => group.environmentId));
   const permissions = useAtomValue(actionPermissions(permissionKey));
@@ -69,7 +71,11 @@ export function useRemoteProjectActions(project: EnvironmentProject | null) {
     });
   };
   return {
-    groups: groups.map((group) => ({ ...group, canRun: permissions.has(group.environmentId) })),
+    groups: groups.map((group) => ({
+      ...group,
+      icon: symbolOf(group.environmentId),
+      canRun: permissions.has(group.environmentId),
+    })),
     run,
   };
 }
