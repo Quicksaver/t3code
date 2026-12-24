@@ -349,6 +349,9 @@ const allocatedBytes = (fs: FileSystem.FileSystem, file: string) =>
     ),
   );
 
+const withSqlLiteral = <A extends object>(sql: A) =>
+  Object.assign(sql, { literal: (text: string) => text });
+
 const cleanupFixture = (
   storageCleanup: StorageCleanupSettings = {
     ...DEFAULT_SERVER_SETTINGS.storageCleanup,
@@ -502,7 +505,7 @@ const cleanupFixture = (
       Effect.provideService(
         SqlClient.SqlClient,
         sqlOverride ??
-          (((strings: TemplateStringsArray) =>
+          (withSqlLiteral((strings: TemplateStringsArray) =>
             Effect.sync(() =>
               strings.join("").includes("retained_checkpoint_threads")
                 ? []
@@ -537,7 +540,8 @@ const cleanupFixture = (
                       : strings.join("").includes("scheduled_tasks")
                         ? scheduledThreadIds.map((threadId) => ({ threadId }))
                         : [],
-            )) as unknown as SqlClient.SqlClient),
+            ),
+          ) as unknown as SqlClient.SqlClient),
       ),
       Effect.provideService(GitManager.GitManager, {
         invalidateStatus: () => Effect.void,
