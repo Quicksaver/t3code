@@ -139,7 +139,13 @@ function reopenPanelTab(
     case "file":
       if (surface.attachment) panels.openAttachment(ref, surface.attachment);
       else {
-        panels.openFile(ref, surface.relativePath, surface.revealLine ?? undefined);
+        panels.openFile(
+          ref,
+          surface.relativePath,
+          surface.revealLine ?? undefined,
+          "kept",
+          surface.cwd,
+        );
         if (typeof surface.folderTrail === "string") {
           panels.navigateFolder(ref, surface.id, surface.relativePath, surface.folderTrail);
         }

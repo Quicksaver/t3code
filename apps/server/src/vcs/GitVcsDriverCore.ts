@@ -87,7 +87,9 @@ import {
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as ServerConfig from "../config.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { canonicalizeExistingPath } from "../utils/CanonicalPath.ts";
 import { windowsMountFor } from "../workspace/windowsDriveMount.ts";
+import { type GitCommandTimeoutOverride, resolveGitCommandTimeoutMs } from "./GitCommandTimeout.ts";
 
 const CHECKPOINT_REFS_PREFIX_SLASH = `${CHECKPOINT_REFS_PREFIX}/`;
 
@@ -239,11 +241,12 @@ const STATUS_UPSTREAM_REFRESH_ENV = Object.freeze({
   SSH_ASKPASS: "",
   SSH_ASKPASS_REQUIRE: "never",
 } satisfies NodeJS.ProcessEnv);
-const upstreamRefreshEnvironment = Effect.map(HostProcess.Environment, (environment) =>
+export const upstreamRefreshEnvironment = Effect.map(HostProcess.Environment, (environment) =>
   environment.T3CODE_GIT_PRESERVE_ASKPASS === "1"
     ? { ...STATUS_UPSTREAM_REFRESH_ENV, GIT_ASKPASS: environment.GIT_ASKPASS ?? "" }
     : STATUS_UPSTREAM_REFRESH_ENV,
 );
+
 const DEFAULT_BASE_BRANCH_CANDIDATES = ["main", "master"] as const;
 const GIT_LIST_BRANCHES_DEFAULT_LIMIT = 100;
 const NON_REPOSITORY_STATUS_DETAILS = Object.freeze<GitVcsDriver.GitStatusDetails>({
@@ -333,7 +336,7 @@ interface GitRefsSnapshot {
 
 interface ExecuteGitOptions {
   stdin?: string | Uint8Array | undefined;
-  timeoutMs?: number | null | undefined;
+  timeoutMs?: GitCommandTimeoutOverride | undefined;
   allowNonZeroExit?: boolean | undefined;
   fallbackErrorDetail?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -797,7 +800,18 @@ function parseTrackingBranchByUpstreamRef(stdout: string, upstreamRef: string): 
   return null;
 }
 
-function deriveLocalBranchNameFromRemoteRef(branchName: string): string | null {
+function deriveLocalBranchNameFromRemoteRef(
+  branchName: string,
+  remoteNames: ReadonlyArray<string>,
+): string | null {
+  const parsedRemoteRef = parseRemoteRefWithRemoteNames(
+    branchName,
+    remoteNames.toSorted((left, right) => right.length - left.length),
+  );
+  if (parsedRemoteRef) {
+    return parsedRemoteRef.branchName;
+  }
+
   const separatorIndex = branchName.indexOf("/");
   if (separatorIndex <= 0 || separatorIndex === branchName.length - 1) {
     return null;
@@ -866,7 +880,10 @@ const GIT_FAILURE_REASON_DETAILS: Partial<Record<GitCommandFailureReason, string
 
 // Hook output reaches stderr unprefixed or as its own `error:` lines, so only Git's Trace2 exit
 // record can tell that a pre-push hook stopped the push.
-function watchPrePushHook(progress: GitVcsDriver.ExecuteGitProgress | undefined) {
+export function watchPrePushHook(
+  progress: GitVcsDriver.ExecuteGitProgress | undefined,
+  guidance = "Push this branch from a terminal to see its output.",
+) {
   let failedDetail: string | null = null;
   return {
     progress: {
@@ -874,7 +891,7 @@ function watchPrePushHook(progress: GitVcsDriver.ExecuteGitProgress | undefined)
       onHookFinished: (hook) => {
         if (hook.hookName === "pre-push" && !hook.nested && hook.exitCode !== 0) {
           const status = hook.exitCode === null ? "failed" : `exited with status ${hook.exitCode}`;
-          failedDetail = `The pre-push hook ${status}. Push this branch from a terminal to see its output.`;
+          failedDetail = `The pre-push hook ${status}. ${guidance}`;
         }
         return progress?.onHookFinished?.(hook) ?? Effect.void;
       },
@@ -1557,6 +1574,21 @@ const windowsLongPathConfigEnv = (
 ): NodeJS.ProcessEnv =>
   platform === "win32" ? gitConfigEnv(env, "core.longpaths", "true", platform) : {};
 
+export const readGitOperationPaths = Effect.fnUntraced(function* (
+  operations: ReadonlyArray<{ readonly head: string }>,
+  run: (args: ReadonlyArray<string>) => Effect.Effect<string, GitCommandError>,
+) {
+  const read = (heads: ReadonlyArray<string>) =>
+    run(["rev-parse", ...heads.flatMap((head) => ["--git-path", head])]).pipe(
+      Effect.map((stdout) => stdout.replace(/\n$/, "")),
+    );
+  const paths = (yield* read(operations.map(({ head }) => head))).split("\n");
+  // Git prints literal newlines in metadata paths, so fall back to reading each path alone.
+  return paths.length === operations.length && paths.every(Boolean)
+    ? paths
+    : yield* Effect.forEach(operations, ({ head }) => read([head]));
+});
+
 export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1884,7 +1916,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ...input,
         args: [...input.args],
       } as const;
-      const timeoutMs = input.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : input.timeoutMs;
+      const timeoutMs = resolveGitCommandTimeoutMs(input.args, input.timeoutMs);
       const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
       const appendTruncationMarker = input.appendTruncationMarker ?? false;
 
@@ -1946,8 +1978,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 ["-c", `${RAISE_OOM_SCORE_LINE}\nexec "$@"`, "git", executable, ...spawnArgs],
               ]
             : [executable, spawnArgs];
-        const child = yield* commandSpawner
-          .spawn(
+        const child = yield* Effect.suspend(() =>
+          commandSpawner.spawn(
             ChildProcess.make(spawnCommand, spawnCommandArgs, {
               cwd: commandInput.cwd,
               env: spawnEnv,
@@ -1957,12 +1989,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 ? { detached: true, windowsHide: true }
                 : {}),
             }),
-          )
-          .pipe(
-            Effect.mapError(spawnError),
-            // Synchronous spawn throws (such as E2BIG) arrive as defects.
-            Effect.catchDefect((cause) => Effect.fail(spawnError(cause))),
-          );
+          ),
+        ).pipe(
+          Effect.mapError(spawnError),
+          // Synchronous spawn throws (such as E2BIG) arrive as defects.
+          Effect.catchDefect((cause) => Effect.fail(spawnError(cause))),
+        );
 
         // A reader that stops early leaves Git blocked on a full pipe, and an uninterruptible
         // caller cannot interrupt the exit wait. Forked so the reader's own error is reported.
@@ -2115,8 +2147,51 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // subfolders of one repository) fail with "Cannot fast-forward to multiple branches".
   const withPullLock = makeRepositoryLock();
 
-  const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) =>
-    executeRaw(input).pipe(
+  const privateLfsFor = (gitCommonDir: string | undefined, hostEnv: NodeJS.ProcessEnv) => {
+    // git-lfs's clean filter copies each file into <lfs.storage>/tmp while hashing it and strands
+    // that copy when killed. Give the scan storage that is removed with it; tmp_objdir- lets gc
+    // collect it if the server dies first.
+    const privateLfs = gitCommonDir
+      ? fileSystem
+          .makeTempDirectory({
+            directory: path.join(gitCommonDir, "objects"),
+            prefix: "tmp_objdir-t3-status-",
+          })
+          .pipe(Effect.orElseSucceed(() => undefined))
+      : Effect.undefined;
+    return <A, E, R>(use: (env: NodeJS.ProcessEnv | undefined) => Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(
+        privateLfs,
+        (directory) =>
+          use(
+            directory === undefined
+              ? undefined
+              : gitConfigEnv(hostEnv, "lfs.storage", directory, hostPlatform),
+          ),
+        (directory) =>
+          directory === undefined
+            ? Effect.void
+            : fileSystem.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore),
+      );
+  };
+
+  const execute: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) => {
+    if (!input.privateLfs) return executeWithLimits(input);
+    // Resolve the layout before taking a process permit since a cache miss runs Git.
+    return Effect.gen(function* () {
+      const repository = yield* resolveRepositoryPaths(input.cwd).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      const hostEnv = yield* HostProcess.Environment;
+      const withPrivateLfs = privateLfsFor(repository?.gitCommonDir, { ...hostEnv, ...input.env });
+      return yield* withPrivateLfs((env) =>
+        executeWithLimits({ ...input, env: { ...input.env, ...env } }),
+      );
+    });
+  };
+
+  const executeWithLimits: GitVcsDriver.GitVcsDriver["Service"]["execute"] = (input) => {
+    return executeRaw(input).pipe(
       withMetrics({
         counter: gitCommandsTotal,
         timer: gitCommandDuration,
@@ -2124,8 +2199,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           operation: input.operation,
         },
       }),
+      // Only an explicit long or disabled timeout opts out of the shared process limit; the
+      // longer defaults that network and commit commands resolve to still take a permit.
       (execution) =>
-        input.timeoutMs === null || (input.timeoutMs ?? DEFAULT_TIMEOUT_MS) > DEFAULT_TIMEOUT_MS
+        input.timeoutMs === null ||
+        (input.timeoutMs !== undefined && input.timeoutMs > DEFAULT_TIMEOUT_MS)
           ? execution
           : Effect.gen(function* () {
               if (yield* GitVcsDriver.BackgroundGitWork) {
@@ -2149,6 +2227,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       (execution) =>
         input.writesSharedConfig ? withSharedConfigLock(input.cwd, execution) : execution,
     );
+  };
 
   const checkoutCache = yield* makeWorktreeCheckoutCache({
     cacheDir: worktreeCheckoutCacheDir,
@@ -3093,9 +3172,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const resolvedGitCommonDir = path.isAbsolute(commonDirOutput)
       ? path.normalize(commonDirOutput)
       : path.resolve(physicalCwd, commonDirOutput);
-    return yield* fileSystem
-      .realPath(resolvedGitCommonDir)
-      .pipe(Effect.orElseSucceed(() => resolvedGitCommonDir));
+    return yield* canonicalizeExistingPath(fileSystem, resolvedGitCommonDir);
   });
 
   const readGitCommonDir = Effect.fn("readGitCommonDir")(function* (cwd: string) {
@@ -3484,7 +3561,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ? [
               "for-each-ref",
               "--include-root-refs",
-              "--format=%(objectname) %(refname)",
+              "--format=%(objectname) %(refname) %(symref)",
               `--exclude=${CHECKPOINT_REFS_PREFIX_SLASH}**`,
               "HEAD",
               "refs/",
@@ -5078,19 +5155,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         detail: "Git index is locked. Status will resume when the index lock is removed.",
       });
       // Status can succeed while locked, repeatedly running LFS clean filters without caching.
-      if (
-        yield* fileSystem.exists(lockPath).pipe(
-          Effect.mapError(
-            (cause) =>
-              new GitCommandError({
-                ...lockError,
-                detail: "Failed to check the Git index lock.",
-                cause,
-              }),
-          ),
-        )
-      ) {
-        return yield* lockError;
+      const indexIsLocked = fileSystem.exists(lockPath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              ...lockError,
+              detail: "Failed to check the Git index lock.",
+              cause,
+            }),
+        ),
+      );
+      if (yield* indexIsLocked) {
+        // Other status readers can briefly lock the index while refreshing its cache.
+        // Give them time to finish without running clean filters against a locked index.
+        yield* Effect.sleep("1 second");
+        if (yield* indexIsLocked) return yield* lockError;
       }
     }
     const hardenedStatusConfig: { readonly args: readonly string[]; readonly stamp?: string } = {
@@ -5195,33 +5274,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           );
         }),
       );
-    // git-lfs's clean filter copies each file into <lfs.storage>/tmp while hashing it and strands
-    // that copy when killed. Give the scan storage that is removed with it; tmp_objdir- lets gc
-    // collect it if the server dies first.
-    const privateLfs = repositoryPaths
-      ? fileSystem
-          .makeTempDirectory({
-            directory: path.join(repositoryPaths.gitCommonDir, "objects"),
-            prefix: "tmp_objdir-t3-status-",
-          })
-          .pipe(Effect.orElseSucceed(() => undefined))
-      : Effect.undefined;
-    const withPrivateLfs = <A, E, R>(
-      use: (env: NodeJS.ProcessEnv | undefined) => Effect.Effect<A, E, R>,
-    ) =>
-      Effect.acquireUseRelease(
-        privateLfs,
-        (directory) =>
-          use(
-            directory === undefined
-              ? undefined
-              : gitConfigEnv(hostEnv, "lfs.storage", directory, hostPlatform),
-          ),
-        (directory) =>
-          directory === undefined
-            ? Effect.void
-            : fileSystem.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore),
-      );
+    const withPrivateLfs = privateLfsFor(statusCacheKey, yield* HostProcess.Environment);
     // On a drive mount the refresh runs in the background, since rehashing a Windows-written index
     // can outlast the poll. Until one succeeds, reads compare only size and whole-second mtime.
     const onWindowsDrive =
@@ -5807,19 +5860,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           // would clear its unmerged entries, so `--continue` would walk past the conflict.
           { head: "sequencer", operation: "cherry-pick or revert" },
         ] as const;
-        const readOperationPaths = (heads: ReadonlyArray<string>) =>
-          runGitStdout("GitVcsDriver.commit.mergeHead", cwd, [
-            "rev-parse",
-            ...heads.flatMap((head) => ["--git-path", head]),
-          ]).pipe(Effect.map((stdout) => stdout.replace(/\n$/, "")));
-        const headPaths = (yield* readOperationPaths(
-          inProgressHeads.map(({ head }) => head),
-        )).split("\n");
-        // Git prints literal newlines in metadata paths, so fall back to reading each path alone.
-        const resolvedHeadPaths =
-          headPaths.length === inProgressHeads.length && headPaths.every(Boolean)
-            ? headPaths
-            : yield* Effect.forEach(inProgressHeads, ({ head }) => readOperationPaths([head]));
+        const resolvedHeadPaths = yield* readGitOperationPaths(inProgressHeads, (args) =>
+          runGitStdout("GitVcsDriver.commit.mergeHead", cwd, args),
+        );
         // Git's relative paths use the physical cwd, even when the project uses a symlink.
         const physicalCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
         // Reftable keeps CHERRY_PICK_HEAD and REVERT_HEAD as refs with no file under .git. A
@@ -10166,14 +10209,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         Exit.isSuccess(exit) ? LIST_REFS_REFRESH_COALESCE_TTL : LIST_REFS_REFRESH_FAILURE_COOLDOWN,
     },
   );
+  const expireListRefsSnapshots = Effect.fn("GitVcsDriver.expireListRefsSnapshots")(function* (
+    gitCommonDir: string,
+    generation: number,
+  ) {
+    yield* advanceListRefsEpoch(gitCommonDir);
+    yield* Cache.invalidate(
+      listRefsRefreshSnapshotCache,
+      new GitRefsRefreshCacheKey({ gitCommonDir, generation }),
+    );
+  });
   const invalidateListRefsSnapshots = Effect.fn("GitVcsDriver.invalidateListRefsSnapshots")(
     function* (gitCommonDir: string, generation: number) {
       bumpListRefsGeneration(gitCommonDir);
-      yield* advanceListRefsEpoch(gitCommonDir);
-      yield* Cache.invalidate(
-        listRefsRefreshSnapshotCache,
-        new GitRefsRefreshCacheKey({ gitCommonDir, generation }),
-      );
+      yield* expireListRefsSnapshots(gitCommonDir, generation);
     },
   );
   const resolveListRefsSnapshot = Effect.fn("resolveListRefsSnapshot")(function* (
@@ -11954,10 +12003,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             }).pipe(
               Effect.map((result) => {
                 const remoteNames = result.exitCode === 0 ? parseRemoteNames(result.stdout) : [];
-                return (
-                  parseRemoteRefWithRemoteNames(input.refName, remoteNames)?.branchName ??
-                  deriveLocalBranchNameFromRemoteRef(input.refName)
-                );
+                return deriveLocalBranchNameFromRemoteRef(input.refName, remoteNames);
               }),
             )
           : null;
@@ -12380,7 +12426,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       return yield* withListRefsInvalidation(input.cwd, switchRef(input));
     }),
     initRepo: initRepoWithListRefsInvalidation,
-    invalidateRefs: Effect.fn("GitVcsDriver.invalidateRefs")(function* (cwd) {
+    invalidateRefs: Effect.fn("GitVcsDriver.invalidateRefs")(function* (cwd, options) {
+      if (options?.listOnly) {
+        const commonDir = yield* resolveGitCommonDir(cwd).pipe(Effect.orElseSucceed(() => null));
+        if (commonDir !== null) {
+          yield* expireListRefsSnapshots(commonDir, currentListRefsGeneration(commonDir));
+        }
+        return;
+      }
       // First, so a cached "not a repository" cannot end the ref invalidation early.
       const cacheKey = normalizeRepositoryPathsCacheKey(cwd);
       yield* Cache.invalidate(repositoryPathsRefreshCache, cacheKey);

@@ -11,7 +11,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts/threadPullRequest";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
 import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
@@ -50,6 +50,12 @@ const DevicePanel = lazyPanel(async () => ({
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
+
+const SourceControlPanel = lazy(() =>
+  import("../source-control/SourceControlPanel").then((module) => ({
+    default: module.SourceControlPanel,
+  })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -100,6 +106,7 @@ interface RightPanelSurfaceContentProps {
   ) => void;
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
   readonly terminal: RightPanelTerminalProps;
+  readonly sourceControl: ComponentProps<typeof SourceControlPanel> | null;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
@@ -139,13 +146,19 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
   });
   const activeFile = surface?.kind === "files" || surface?.kind === "file" ? surface : null;
   const keptWorkspace = keptSurfaces.filter((candidate) => !isAttachmentSurface(candidate));
-  // Workspace file tabs share one panel, which shows the selected one or else the last document.
-  const workspaceSurface =
-    files.projectName === null || !files.workspaceRoot
-      ? null
-      : activeFile && !isAttachmentSurface(activeFile)
-        ? activeFile
-        : (keptWorkspace[0] ?? null);
+  const checkout = (panel: FilePanelSurface) =>
+    (panel.kind === "file" ? panel.cwd : undefined) ?? files.workspaceRoot;
+  // Relative document paths are shared only within the same checkout.
+  const workspaceSurfaces = new Map<string, FilePanelSurface>();
+  if (files.projectName !== null && files.workspaceRoot) {
+    for (const document of keptWorkspace) {
+      const cwd = document.cwd ?? files.workspaceRoot;
+      if (!workspaceSurfaces.has(cwd)) workspaceSurfaces.set(cwd, document);
+    }
+    if (activeFile && !isAttachmentSurface(activeFile)) {
+      workspaceSurfaces.set(checkout(activeFile) ?? files.workspaceRoot, activeFile);
+    }
+  }
   const keptAttachments = keptSurfaces.filter(isAttachmentSurface);
   const attachmentSurfaces =
     activeFile && isAttachmentSurface(activeFile) && !keptIds.includes(activeFile.id)
@@ -153,14 +166,14 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
       : keptAttachments;
   // Ordered by key: React moves the nodes of keyed children that change order, and a moved
   // scroller starts over.
-  const panels = [...(workspaceSurface ? [workspaceSurface] : []), ...attachmentSurfaces]
+  const panels = [...workspaceSurfaces.values(), ...attachmentSurfaces]
     .map((panel) => {
       const attachment = panel.kind === "file" ? panel.attachment : undefined;
       return {
         panel,
         attachment,
         key: `${props.environmentId}:${
-          attachment ? `attachment:${attachment.id}` : files.workspaceRoot
+          attachment ? `attachment:${attachment.id}` : checkout(panel)
         }`,
       };
     })
@@ -192,7 +205,10 @@ export function RightPanelSurfaceContent(props: RightPanelSurfaceContentProps) {
                 keptDocumentPaths={
                   attachment
                     ? undefined
-                    : keptWorkspace.map((candidate) => candidate.relativePath).toSorted()
+                    : keptWorkspace
+                        .filter((candidate) => checkout(candidate) === checkout(panel))
+                        .map((candidate) => candidate.relativePath)
+                        .toSorted()
                 }
               />
             </Suspense>
@@ -220,7 +236,8 @@ function FilePanel(
   return (
     <FilePreviewPanel
       environmentId={props.environmentId}
-      cwd={files.workspaceRoot ?? ""}
+      surfaceCwd={surface.kind === "file" ? surface.cwd : undefined}
+      cwd={(surface.kind === "file" ? surface.cwd : undefined) ?? files.workspaceRoot ?? ""}
       projectName={files.projectName ?? ""}
       projectId={files.projectId}
       threadRef={threadRef}
@@ -228,7 +245,11 @@ function FilePanel(
       keybindings={props.keybindings}
       availableEditors={files.availableEditors}
       openInShortcutEnabled={props.visible && shown}
-      relativePath={surface.kind === "file" ? surface.relativePath : null}
+      relativePath={
+        surface.kind === "file" && !(surface.cwd && surface.relativePath === ".")
+          ? surface.relativePath
+          : null
+      }
       {...(attachment ? { attachment } : {})}
       keptDocumentPaths={props.keptDocumentPaths}
       revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
@@ -288,6 +309,19 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           />
         </Suspense>
       );
+    case "source-control":
+      return props.sourceControl ? (
+        <Suspense fallback={null}>
+          <SourceControlPanel
+            key={JSON.stringify([
+              props.sourceControl.environmentId,
+              props.sourceControl.threadId,
+              props.sourceControl.cwd,
+            ])}
+            {...props.sourceControl}
+          />
+        </Suspense>
+      ) : null;
     case "pull-request": {
       const pullRequest = props.pullRequest;
       if (!pullRequest.capabilityKnown) return <PullRequestDetailGhost />;

@@ -126,7 +126,7 @@ function graphQlHttp(respond: GraphQlRespond, calls: Array<GraphQlCall>) {
               ),
             );
       const call: GraphQlCall = {
-        host: new URL(request.url).hostname.replace(/^api\./, ""),
+        host: new URL(request.url).host.replace(/^api\./, ""),
         operationName: sent.operationName,
         query: sent.query,
         lookups,
@@ -156,12 +156,8 @@ function harness(input: {
   readonly remotes: string;
   readonly api?: Partial<GitHubRest.GitHubRest["Service"]>;
   readonly graphql?: GraphQlRespond;
-  readonly credential?: (
-    host: string,
-  ) => Effect.Effect<
-    GitHubCredentials.GitHubCredential,
-    GitHubCredentials.GitHubCredentialUnavailableError
-  >;
+  readonly credential?: GitHubCredentials.GitHubCredentials["Service"]["get"];
+  readonly http?: HttpClient.HttpClient;
   readonly localBranches?: ReadonlyArray<string>;
   readonly resolved?: string;
   readonly gitFailure?: unknown;
@@ -241,17 +237,20 @@ function harness(input: {
       ),
     ),
   );
-  const layer = Layer.mergeAll(
+  const dependencies = Layer.mergeAll(
     host,
     appSignedOut,
-    Layer.mock(GitHubRest.GitHubRest)({
-      withRepositoryAccount: (_input, effect) => effect,
-      ...input.api,
-    }),
     policy,
-    Layer.succeed(HttpClient.HttpClient, graphQlHttp(graphql, graphqlCalls)),
+    Layer.succeed(HttpClient.HttpClient, input.http ?? graphQlHttp(graphql, graphqlCalls)),
     NodeServices.layer,
   );
+  const api = input.http
+    ? Layer.effect(GitHubRest.GitHubRest, GitHubRest.make)
+    : Layer.mock(GitHubRest.GitHubRest)({
+        withRepositoryAccount: (_input, effect) => effect,
+        ...input.api,
+      });
+  const layer = api.pipe(Layer.provideMerge(dependencies));
   return { layer, git, graphqlCalls };
 }
 
@@ -266,6 +265,86 @@ const githubContext = (host: string) => ({
   },
   remoteName: "origin",
   remoteUrl: `git@${host}:acme/web.git`,
+});
+
+describe("GitHubSourceControlProvider panel reads", () => {
+  const panelLayer = (http: HttpClient.HttpClient) =>
+    harness({
+      remotes: remotesOutput(["origin", "git@github.com:other/default.git"]),
+      credential: (host, repository) => {
+        const ruled = host === "enterprise.test:8443" && repository === "acme/web";
+        const account = ruled ? "work" : "personal";
+        return Effect.succeed({
+          host,
+          token: Redacted.make(`${account}-token`),
+          source: "gh" as const,
+          fingerprint: `${host}:${account}`,
+          ruled,
+        });
+      },
+      http: HttpClient.tapRequest(http, (request) =>
+        Effect.sync(() =>
+          assert.strictEqual(request.headers["authorization"], "Bearer work-token"),
+        ),
+      ),
+    }).layer;
+
+  it.effect("reads history with the selected remote's repository account", () => {
+    const requests: GraphQlCall[] = [];
+    const layer = panelLayer(
+      graphQlHttp(() => ({ history: { nodes: [node(3, "feature")] } }), requests),
+    );
+    return Effect.gen(function* () {
+      const provider = yield* GitHubSourceControlProvider.make;
+      const rows = yield* provider.listChangeRequests({
+        cwd: "/repo",
+        state: "all",
+        limit: 30,
+        context: {
+          ...githubContext("enterprise.test:8443"),
+          remoteUrl: "ssh://git@enterprise.test:8443/acme/web.git",
+        },
+      });
+      assert.strictEqual(rows[0]?.number, 3);
+      assert.strictEqual(requests[0]?.host, "enterprise.test:8443");
+      assert.deepStrictEqual(requests[0]?.lookups[0], {
+        owner: "acme",
+        name: "web",
+        states: ["OPEN", "CLOSED", "MERGED"],
+        limit: 30,
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reads commit avatars with the selected remote's repository account", () => {
+    const layer = panelLayer(
+      HttpClient.make((request) => {
+        assert.strictEqual(
+          request.url,
+          "https://enterprise.test:8443/api/v3/repos/acme/web/commits/abc123",
+        );
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json({ author: { avatar_url: "https://enterprise.test/avatar.png" } }),
+          ),
+        );
+      }),
+    );
+    return Effect.gen(function* () {
+      const provider = yield* GitHubSourceControlProvider.make;
+      assert.isDefined(provider.getCommitAvatarUrl);
+      const avatar = yield* provider.getCommitAvatarUrl!({
+        cwd: "/repo",
+        sha: "abc123",
+        context: {
+          ...githubContext("enterprise.test:8443"),
+          remoteUrl: "ssh://git@enterprise.test:8443/acme/web.git",
+        },
+      });
+      assert.strictEqual(avatar, "https://enterprise.test/avatar.png");
+    }).pipe(Effect.provide(layer));
+  });
 });
 
 describe("GitHubSourceControlProvider repository resolution", () => {
@@ -1093,3 +1172,46 @@ it.effect.each([{ host: "github.com", resolved: "", envRepository: "", expected:
     );
   },
 );
+it.effect("batches concurrent panel head lookups on the context host", () => {
+  const branches = ["feature/a", "feature/b"];
+  const { layer, graphqlCalls } = harness({
+    remotes: remotesOutput(["origin", "git@enterprise.test:acme/web.git"]),
+    api: { rest: () => Effect.succeed(restResponse({ fork: false })) },
+    graphql: (lookup) => ({
+      pullRequests: {
+        nodes: [
+          {
+            ...node(branches.indexOf(String(lookup.head)) + 1, String(lookup.head)),
+            url: `https://enterprise.test/acme/web/pull/${branches.indexOf(String(lookup.head)) + 1}`,
+          },
+        ],
+      },
+    }),
+  });
+  return Effect.gen(function* () {
+    const provider = yield* GitHubSourceControlProvider.make;
+    const pending = yield* Effect.forEach(
+      branches,
+      (headSelector) =>
+        provider.listChangeRequests({
+          cwd: "/repo",
+          headSelector,
+          state: "open",
+          context: githubContext("enterprise.test"),
+        }),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.forkChild);
+    yield* TestClock.adjust("500 millis");
+    const rows = yield* Fiber.join(pending);
+    assert.deepStrictEqual(
+      rows.map((items) => items[0]?.number),
+      [1, 2],
+    );
+    assert.strictEqual(graphqlCalls.length, 1);
+    assert.strictEqual(graphqlCalls[0]?.host, "enterprise.test");
+    assert.deepStrictEqual(
+      graphqlCalls[0]?.lookups.map((lookup) => lookup.head).toSorted(),
+      branches,
+    );
+  }).pipe(Effect.provide(layer));
+});

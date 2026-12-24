@@ -28,6 +28,7 @@ const RIGHT_PANEL_KINDS = [
   "preview",
   "device",
   "terminal",
+  "source-control",
   "pull-request",
   "pull-requests",
   "subagents",
@@ -53,6 +54,7 @@ export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
+  | { id: "source-control"; kind: "source-control" }
   | {
       id: `terminal:${string}`;
       kind: "terminal";
@@ -72,6 +74,8 @@ export type RightPanelSurface =
   | {
       id: `file:${string}` | `attachment:${string}`;
       kind: "file";
+      /** Workspace-relative, or absolute for a host file outside the workspace. */
+      cwd?: string;
       relativePath: string;
       revealLine: number | null;
       revealRequestId: number;
@@ -237,10 +241,16 @@ interface RightPanelStoreState {
     relativePath: string,
     line?: number,
     tabMode?: FileTabMode,
+    cwd?: string,
   ) => void;
-  keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
+  keepFile: (ref: ScopedThreadRef, relativePath: string, cwd?: string) => void;
   /** Drops the file's line reveal once the user dismisses it, only while it is still `revealRequestId`. */
-  settleFileReveal: (ref: ScopedThreadRef, relativePath: string, revealRequestId: number) => void;
+  settleFileReveal: (
+    ref: ScopedThreadRef,
+    relativePath: string,
+    revealRequestId: number,
+    cwd?: string,
+  ) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
     ref: ScopedThreadRef,
@@ -370,6 +380,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "source-control":
+      return { id: "source-control", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -397,14 +409,20 @@ function normalizeWorkspaceFilePath(requestedPath: string): string {
     : requestedPath.replace(/\/+$/, "") || requestedPath;
 }
 
+export function fileSurfaceId(relativePath: string, cwd?: string): `file:${string}` {
+  return `file:${encodeURIComponent(JSON.stringify([cwd ?? null, relativePath]))}`;
+}
+
 const fileSurface = (
   relativePath: string,
   revealLine: number | null,
   revealRequestId: number,
   tabMode?: FileTabMode,
+  cwd?: string,
 ): FileSurface => ({
-  id: `file:${relativePath}`,
+  id: fileSurfaceId(relativePath, cwd),
   kind: "file",
+  ...(cwd ? { cwd } : {}),
   relativePath,
   revealLine,
   revealRequestId,
@@ -870,6 +888,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       surface = rest;
                     }
                     if (surface.kind === "file") {
+                      if (typeof surface.relativePath !== "string") return [];
+                      const { cwd: _persistedCwd, ...surfaceWithoutCwd } = surface;
+                      const cwd = typeof _persistedCwd === "string" ? _persistedCwd : undefined;
                       const revealLine =
                         typeof surface.revealLine === "number" &&
                         Number.isFinite(surface.revealLine)
@@ -881,20 +902,23 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         surface.revealRequestId >= 0
                           ? surface.revealRequestId
                           : 0;
-                      const { tabMode, ...rest } = surface;
-                      return [
-                        {
-                          ...rest,
+                      const { tabMode, ...rest } = surfaceWithoutCwd;
+                      if (rest.attachment !== undefined)
+                        return [{ ...rest, revealLine, revealRequestId }];
+                      const migrated = {
+                        ...rest,
+                        ...fileSurface(
+                          rest.relativePath,
                           revealLine,
                           revealRequestId,
-                          ...(tabMode === "preview" &&
-                          rest.attachment === undefined &&
-                          typeof rest.id === "string" &&
-                          rest.id.startsWith("file:")
-                            ? { tabMode: "preview" as const }
-                            : {}),
-                        },
-                      ];
+                          tabMode === "preview" ? "preview" : "kept",
+                          cwd,
+                        ),
+                      };
+                      if (migrated.id !== surface.id)
+                        renamedSurfaceIds.set(surface.id, migrated.id);
+                      savedIdOf.set(migrated, surface.id);
+                      return [migrated];
                     }
                     if (surface.kind === "pull-request") {
                       if (
@@ -998,7 +1022,10 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
               const dedupedSurfaces = [...surfacesById.values()];
               const preferredPreviewId =
                 dedupedSurfaces.find(
-                  (surface) => surface.id === savedActiveSurfaceId && isPreviewFileSurface(surface),
+                  (surface) =>
+                    surface.id ===
+                      (renamedSurfaceIds.get(savedActiveSurfaceId) ?? savedActiveSurfaceId) &&
+                    isPreviewFileSurface(surface),
                 )?.id ?? dedupedSurfaces.find(isPreviewFileSurface)?.id;
               const surfaces = dedupedSurfaces.map((surface) => {
                 if (!isPreviewFileSurface(surface) || surface.id === preferredPreviewId) {
@@ -1390,17 +1417,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      openFile: (ref, requestedPath, line, tabMode = "kept") =>
+      openFile: (ref, requestedPath, line, tabMode = "kept", cwd) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
-            if (requestedPath === ".") {
+            if (requestedPath === "." && !cwd) {
               return upsertSurface(current, singletonSurface("files"));
             }
             const relativePath = normalizeWorkspaceFilePath(requestedPath);
             const withoutStandaloneExplorer = current.surfaces.filter(
               (surface) => surface.kind !== "files",
             );
-            const surfaceId = `file:${relativePath}` as const;
+            const surfaceId = fileSurfaceId(relativePath, cwd);
             const existing = withoutStandaloneExplorer.find(
               (surface): surface is FileSurface =>
                 surface.id === surfaceId && surface.kind === "file",
@@ -1411,6 +1438,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               normalizeRevealLine(line),
               ++lastFileRevealRequestId,
               preview ? "preview" : "kept",
+              cwd,
             );
             const previewIndex = preview
               ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
@@ -1431,10 +1459,10 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             };
           }),
         ),
-      keepFile: (ref, requestedPath) =>
+      keepFile: (ref, requestedPath, cwd) =>
         set((state) => {
           const threadKey = scopedThreadKey(rightPanelHostRef(ref));
-          const surfaceId = `file:${normalizeWorkspaceFilePath(requestedPath)}` as const;
+          const surfaceId = fileSurfaceId(normalizeWorkspaceFilePath(requestedPath), cwd);
           const existing = state.byThreadKey[threadKey]?.surfaces.find(
             (surface): surface is FileSurface & { tabMode: "preview" } =>
               surface.id === surfaceId && isPreviewFileSurface(surface),
@@ -1448,10 +1476,10 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      settleFileReveal: (ref, requestedPath, revealRequestId) =>
+      settleFileReveal: (ref, requestedPath, revealRequestId, cwd) =>
         set((state) => {
           const threadKey = scopedThreadKey(rightPanelHostRef(ref));
-          const surfaceId = `file:${normalizeWorkspaceFilePath(requestedPath)}` as const;
+          const surfaceId = fileSurfaceId(normalizeWorkspaceFilePath(requestedPath), cwd);
           const existing = state.byThreadKey[threadKey]?.surfaces.find(
             (surface): surface is FileSurface =>
               surface.id === surfaceId && surface.kind === "file",
@@ -1475,12 +1503,14 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           userAction(state, scopedThreadKey(ref), (current) => {
             const index = current.surfaces.findIndex((surface) => surface.id === surfaceId);
             if (index < 0) return current;
+            const source = current.surfaces[index]!;
+            const cwd = source.kind === "file" ? source.cwd : undefined;
             const trail = folderTrail === relativePath ? {} : { folderTrail };
             const target: RightPanelSurface =
-              relativePath === ""
+              relativePath === "" && !cwd
                 ? { ...singletonSurface("files"), ...trail }
-                : { ...fileSurface(relativePath, null, 1), ...trail };
-            const source = current.surfaces[index]!;
+                : { ...fileSurface(relativePath || ".", null, 1, "kept", cwd), ...trail };
+            // A tab already showing the target wins, so its state is never replaced.
             const existing = current.surfaces.some(
               (surface, i) => i !== index && surface.id === target.id,
             );

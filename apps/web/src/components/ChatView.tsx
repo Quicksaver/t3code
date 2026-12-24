@@ -16,6 +16,18 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
+import { useProjects } from "../state/entities";
+import { dismissThreadErrorBannerForSession } from "./chat/ThreadErrorBanner";
+import {
+  buildSourceControlEnvironmentOption,
+  normalizeSourceControlRightPanelPresence,
+  resolveThreadErrorDismissAction,
+  resolveThreadErrorPresentation,
+  resolveSourceControlPanelTarget,
+  useSourceControlRightPanelSurfaceState,
+  useSourceControlThreadMetadataRouting,
+} from "./ChatView.sourceControl";
+import { useThreadRefs } from "../state/entities";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
@@ -235,6 +247,7 @@ import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider"
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
 import { PopoverCreateHandle } from "./ui/popover";
 import {
+  fileSurfaceId,
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   withoutConversationSurfaces,
@@ -683,6 +696,7 @@ export default function ChatView(props: ChatViewProps) {
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const primaryEnvironment = usePrimaryEnvironment();
+  const allProjects = useProjects();
   const environmentById = new Map(
     environments.map((environment) => [environment.environmentId, environment]),
   );
@@ -1189,31 +1203,7 @@ export default function ChatView(props: ChatViewProps) {
       ? originRef.environmentId
       : null);
   const originEnvironmentLabel = useEnvironmentLabel(originEnvironmentId);
-  const { threadError, sessionDismissal: threadErrorSessionDismissal } = resolveThreadErrorBanner({
-    isServerThread,
-    localServerError,
-    localDraftError,
-    runtimeError: serverRuntime?.lastError ?? null,
-    runtimeErrorSource: serverRuntime?.lastErrorSource ?? null,
-  });
-  const threadErrorBannerKey =
-    threadErrorSessionDismissal === null
-      ? null
-      : getThreadErrorBannerKey(
-          routeThreadKey,
-          threadErrorSessionDismissal.error,
-          threadErrorSessionDismissal.source,
-        );
-  const visibleThreadError = shouldShowThreadErrorBanner(
-    routeThreadKey,
-    threadError,
-    isThreadErrorBannerDismissedForSession(threadErrorBannerKey),
-  )
-    ? threadError
-    : null;
   const [, setThreadErrorBannerDismissTick] = useState(0);
-  const threadErrorIsServerRuntimeError =
-    localServerError === null && visibleThreadError === serverRuntime?.lastError;
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
   const runtimeMode =
@@ -1262,6 +1252,57 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef?.environmentId ?? null,
   );
   const browserAvailable = isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
+  const serverThreadRefs = useThreadRefs();
+  const draftThreadKeys = useComposerDraftStore(useShallow((store) => store.listDraftThreadKeys()));
+  const existingThreadKeys = new Set([
+    ...serverThreadRefs.map(scopedThreadKey),
+    ...draftThreadKeys,
+    ...(activeThreadKey ? [activeThreadKey] : []),
+  ]);
+  const {
+    clearActiveSourceControlMetadataError,
+    handleSourceControlThreadRefChange,
+    sourceControlMetadataError,
+  } = useSourceControlThreadMetadataRouting({
+    activeThreadKey,
+    activeThreadRef,
+    draftId,
+    existingThreadKeys,
+    isServerThread,
+    setDraftThreadContext,
+    updateThreadMetadata,
+  });
+  const { error: threadError, source: threadErrorSource } = resolveThreadErrorPresentation({
+    isServerThread,
+    localDraftError,
+    localServerError,
+    sessionError: serverRuntime?.lastError ?? null,
+    sourceControlMetadataError,
+  });
+  const { sessionDismissal: threadErrorSessionDismissal } = resolveThreadErrorBanner({
+    isServerThread,
+    localServerError,
+    localDraftError,
+    runtimeError: serverRuntime?.lastError ?? null,
+    runtimeErrorSource: serverRuntime?.lastErrorSource ?? null,
+  });
+  const threadErrorBannerKey =
+    threadErrorSource === "source-control" || threadErrorSessionDismissal === null
+      ? null
+      : getThreadErrorBannerKey(
+          routeThreadKey,
+          threadErrorSessionDismissal.error,
+          threadErrorSessionDismissal.source,
+        );
+  const visibleThreadError = shouldShowThreadErrorBanner(
+    routeThreadKey,
+    threadError,
+    isThreadErrorBannerDismissedForSession(threadErrorBannerKey),
+  )
+    ? threadError
+    : null;
+  const threadErrorIsServerRuntimeError =
+    threadErrorSource === "session" && visibleThreadError === serverRuntime?.lastError;
   const activeThreadShell = serverThread;
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
@@ -1320,11 +1361,10 @@ export default function ChatView(props: ChatViewProps) {
     ? withoutConversationSurfaces(storedRightPanelState)
     : storedRightPanelState;
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
-  const activeRightPanelSurface = rightPanelState.isOpen
+  const storeActiveRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
       null)
     : null;
-  const diffOpen = activeRightPanelSurface?.kind === "diff";
   const activePreviewMiniPlayer = usePreviewMiniPlayerStore((state) =>
     selectThreadPreviewMiniPlayer(state.byThreadKey, activeThreadRef),
   );
@@ -1334,42 +1374,9 @@ export default function ChatView(props: ChatViewProps) {
     ),
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
-  const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
   const rightPanelOpen = rightPanelState.isOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
-  // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
-  // store's own object. An object built in this render is new each time, and renders forever.
-  const rightPanelPresence = usePanelPresence(
-    rightPanelOpen && activeThreadRef !== null,
-    storedRightPanelState,
-    panelAnimationsActive,
-    activeThreadKey,
-    panelAnimationDurationMs,
-  );
-  const rightPanelPresent = rightPanelPresence.present;
-  const rightPanelControlsInPanel =
-    shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
-  const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
-  // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
-  const renderedRightPanelState =
-    rightPanelPresence.value !== null && poppedOut
-      ? withoutConversationSurfaces(rightPanelPresence.value)
-      : rightPanelPresence.value;
-  const renderedRightPanelSurfaces = renderedRightPanelState?.surfaces ?? [];
-  const renderedRightPanelSurface =
-    renderedRightPanelSurfaces.find(
-      (surface) => surface.id === renderedRightPanelState?.activeSurfaceId,
-    ) ?? null;
-  const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(
-    activePreviewMiniPlayer?.source ?? null,
-    renderedRightPanelSurface,
-  );
-  const canMaximizeRightPanel = rightPanelOpen;
-  // An embedded side chat has no panel; a stale maximized flag would hide its own column.
-  const rightPanelMaximized =
-    !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
-  const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
 
@@ -1428,6 +1435,112 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && draftFallback
       ? draftFallback.selection
       : activeProjectSettings.settings.defaultModelSelection;
+  const gitCwd = activeProject
+    ? projectScriptCwd({
+        project: { cwd: activeProject.workspaceRoot },
+        worktreePath: activeThread?.worktreePath ?? null,
+      })
+    : null;
+  const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
+
+  const gitStatusCwd = activeThread?.worktreePath ?? gitCwd;
+  const gitStatusAtom =
+    gitStatusCwd === null
+      ? null
+      : vcsEnvironment.status({
+          environmentId,
+          input: { cwd: gitStatusCwd },
+        });
+  // The mutation id changes with each finished tool; its readers subscribe to it themselves.
+  const workspaceVisit = useWorkspaceVisit({
+    threadKey: activeThreadKey,
+    detailRef: routeThreadDetailRef,
+    // A running thread can change the workspace after this visit's reads began.
+    unloaded:
+      routeThreadDetailRef !== null &&
+      threadStatus !== "live" &&
+      threadStatus !== "deleted" &&
+      !threadRuntimeIsActive(serverThreadShell?.runtime),
+  });
+  const threadWorkspace = { detailRef: routeThreadDetailRef, visit: workspaceVisit };
+  const gitStatusQuery = {
+    data: useThreadChatGitStatus(environmentId, gitStatusCwd, threadWorkspace),
+    refresh: useEnvironmentQueryRefresh(gitStatusAtom).refresh,
+  };
+  // Git status arrives after the composer paints. A checkout seen earlier in
+  // this session answers from memory, so a non-Git project does not mount the
+  // branch strip and then drop it. A never-seen checkout assumes Git, which
+  // is what nearly every project is.
+  const liveIsGitRepo = gitStatusQuery.data?.isRepo;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records live Git status in the session cache used before the next status query resolves
+  useEffect(() => {
+    if (gitStatusCwd !== null && liveIsGitRepo !== undefined) {
+      rememberCheckoutIsRepo(environmentId, gitStatusCwd, liveIsGitRepo);
+    }
+  }, [environmentId, gitStatusCwd, liveIsGitRepo]);
+  const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
+  const isGitRepo = knownIsGitRepo ?? true;
+  const { addSourceControlSurface, sourceControlAvailable, visibleActiveRightPanelSurface } =
+    useSourceControlRightPanelSurfaceState({
+      activeRightPanelSurface: storeActiveRightPanelSurface,
+      activeThreadRef,
+      gitCwd,
+      isGitRepo,
+      panelSupported:
+        activeThreadRef !== null &&
+        environmentById.get(activeThreadRef.environmentId)?.serverConfig?.environment.capabilities
+          .sourceControlPanel === true,
+      rightPanelSurfaces: rightPanelState.surfaces,
+    });
+  // The store can still record a Source Control tab hidden by availability as active. Panel
+  // handlers (close, split, add terminal) follow the surface the panel actually shows.
+  const activeRightPanelSurface = visibleActiveRightPanelSurface;
+  const diffOpen = activeRightPanelSurface?.kind === "diff";
+  const previewPanelOpen = activeRightPanelSurface?.kind === "preview" && browserAvailable;
+  // `usePanelPresence` keeps the last open value and compares it by identity, so it takes the
+  // store's own object. An object built in this render is new each time, and renders forever.
+  const rightPanelPresence = usePanelPresence(
+    rightPanelOpen && activeThreadRef !== null,
+    storedRightPanelState,
+    panelAnimationsActive,
+    activeThreadKey,
+    panelAnimationDurationMs,
+  );
+  const rightPanelPresent = rightPanelPresence.present;
+  const rightPanelControlsInPanel =
+    shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
+  const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
+  // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
+  const renderedRightPanelState =
+    rightPanelPresence.value !== null && poppedOut
+      ? withoutConversationSurfaces(rightPanelPresence.value)
+      : rightPanelPresence.value;
+  const renderedRightPanelPresence = (() =>
+    normalizeSourceControlRightPanelPresence({
+      activeSurface:
+        renderedRightPanelState?.surfaces.find(
+          (surface) => surface.id === renderedRightPanelState.activeSurfaceId,
+        ) ?? null,
+      surfaces: renderedRightPanelState?.surfaces ?? [],
+      sourceControlAvailable,
+    }))();
+  const renderedRightPanelSurfaces = renderedRightPanelPresence.surfaces;
+  const renderedRightPanelSurface = renderedRightPanelPresence.activeSurface;
+  const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(
+    activePreviewMiniPlayer?.source ?? null,
+    renderedRightPanelSurface,
+  );
+  const canMaximizeRightPanel = rightPanelOpen;
+  const rightPanelMaximized =
+    !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
+  const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
+  const activeFileSurface =
+    renderedRightPanelSurface?.kind === "file" ? renderedRightPanelSurface : null;
+  const sourceControlPanelTarget = resolveSourceControlPanelTarget({
+    activeThreadRef,
+    gitCwd,
+    surface: renderedRightPanelSurface,
+  });
   const handleNewThreadInActiveProject = () => {
     startNewThreadForProject(
       activeProjectRef && readNewThreadProjectRef(activeProjectRef),
@@ -1462,9 +1575,10 @@ export default function ChatView(props: ChatViewProps) {
     : EMPTY_PENDING_FILE_SURFACE_IDS;
   const handleFilePendingChange = (relativePath: string, pending: boolean) => {
     if (!activeProjectKey) return;
+    const cwd = activeFileSurface?.cwd;
     setPendingFileSurfaceIdsByProject((currentByProject) => {
       const current = currentByProject.get(activeProjectKey) ?? EMPTY_PENDING_FILE_SURFACE_IDS;
-      const surfaceId = `file:${relativePath}`;
+      const surfaceId = fileSurfaceId(relativePath, cwd);
       if (current.has(surfaceId) === pending) return currentByProject;
       const next = new Set(current);
       if (pending) next.add(surfaceId);
@@ -1508,9 +1622,29 @@ export default function ChatView(props: ChatViewProps) {
   const logicalProjectEnvironments = useLogicalProjectEnvironments(
     activeProject,
     activeProjectIsScratch && draftId !== null,
-  );
+  ).map((option) => {
+    const project = allProjects.find(
+      (project) =>
+        project.environmentId === option.environmentId && project.id === option.projectId,
+    );
+    if (!project) return option;
+    const environment = environmentById.get(option.environmentId);
+    return buildSourceControlEnvironmentOption({
+      ...option,
+      project,
+      connected: environment?.connection.phase === "connected",
+    });
+  });
   const hasMultipleEnvironments = logicalProjectEnvironments.length > 1;
   const canAutoBalanceEnvironments = hasMultipleEnvironments && !activeProjectIsScratch;
+  // Peers on servers from before the Version Control panel reject every vcs.panel.* request.
+  const sourceControlPanelEnvironments = (() =>
+    logicalProjectEnvironments.filter(
+      (environment): environment is ReturnType<typeof buildSourceControlEnvironmentOption> =>
+        "connected" in environment &&
+        environmentById.get(environment.environmentId)?.serverConfig?.environment.capabilities
+          .sourceControlPanel === true,
+    ))();
   const activeEnvironmentOption =
     logicalProjectEnvironments.find(
       (environment) => environment.environmentId === activeThread?.environmentId,
@@ -1543,12 +1677,6 @@ export default function ChatView(props: ChatViewProps) {
     : (primaryEnvironment?.serverConfig ?? null);
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
-  const gitCwd = activeProject
-    ? projectScriptCwd({
-        project: { cwd: activeProject.workspaceRoot },
-        worktreePath: activeThread?.worktreePath ?? null,
-      })
-    : null;
   const providerStatuses = resolveProvidersForCwd(
     (providerEnvironmentId === undefined
       ? undefined
@@ -2022,7 +2150,6 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationsActive,
     panelAnimationDurationMs,
   );
-  const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
   // The revert dialog reads only checkpoints, which keep their identity through tool updates.
   const checkpoints = serverProjection?.checkpoints;
   const checkpointScopes = serverProjection?.checkpointScopes;
@@ -2034,30 +2161,6 @@ export default function ChatView(props: ChatViewProps) {
       : selectThreadStartCheckpointInFullHistory,
   );
 
-  const gitStatusCwd = activeThread?.worktreePath ?? gitCwd;
-  const gitStatusAtom =
-    gitStatusCwd === null
-      ? null
-      : vcsEnvironment.status({
-          environmentId,
-          input: { cwd: gitStatusCwd },
-        });
-  // The mutation id changes with each finished tool; its readers subscribe to it themselves.
-  const workspaceVisit = useWorkspaceVisit({
-    threadKey: activeThreadKey,
-    detailRef: routeThreadDetailRef,
-    // A running thread can change the workspace after this visit's reads began.
-    unloaded:
-      routeThreadDetailRef !== null &&
-      threadStatus !== "live" &&
-      threadStatus !== "deleted" &&
-      !threadRuntimeIsActive(serverThreadShell?.runtime),
-  });
-  const threadWorkspace = { detailRef: routeThreadDetailRef, visit: workspaceVisit };
-  const gitStatusQuery = {
-    data: useThreadChatGitStatus(environmentId, gitStatusCwd, threadWorkspace),
-    refresh: useEnvironmentQueryRefresh(gitStatusAtom).refresh,
-  };
   // A checkout, reset or pull changes files without a workspace mutation, so Files also keys on
   // Git's HEAD commit, or on its branch from a server that does not send the commit.
   const filesHead = gitStatusQuery.data?.headSha ?? gitStatusQuery.data?.refName ?? null;
@@ -2139,15 +2242,6 @@ export default function ChatView(props: ChatViewProps) {
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
-  const liveIsGitRepo = gitStatusQuery.data?.isRepo;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records live git repo status in the session cache read while the status query is unavailable
-  useEffect(() => {
-    if (gitStatusCwd !== null && liveIsGitRepo !== undefined) {
-      rememberCheckoutIsRepo(environmentId, gitStatusCwd, liveIsGitRepo);
-    }
-  }, [environmentId, gitStatusCwd, liveIsGitRepo]);
-  const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
-  const isGitRepo = knownIsGitRepo ?? true;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -2230,6 +2324,7 @@ export default function ChatView(props: ChatViewProps) {
     readPendingEnvironmentChange,
     onEnvironmentChangeStable,
   } = useDraftEnvironmentRouting({
+    activeThreadRef,
     draftId,
     draftThread,
     envLocked: machineLocked,
@@ -2930,8 +3025,21 @@ export default function ChatView(props: ChatViewProps) {
     subagentsSurfaceAvailable,
     gitCwd,
     activeProjectCwd,
+    activeFileCwd: activeFileSurface?.cwd,
     onDiffPanelOpen,
   });
+  const dismissThreadError = () => {
+    const action = resolveThreadErrorDismissAction(threadErrorSource);
+    if (action === "clear-thread" || action === "clear-thread-and-mask") {
+      setThreadError(activeThreadId, null);
+    } else if (action === "clear-source-control") {
+      clearActiveSourceControlMetadataError();
+    }
+    if (threadErrorBannerKey !== null) {
+      dismissThreadErrorBannerForSession(threadErrorBannerKey);
+      setThreadErrorBannerDismissTick((tick) => tick + 1);
+    }
+  };
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,
@@ -4077,6 +4185,16 @@ export default function ChatView(props: ChatViewProps) {
       sideChatParentPanel={sideChatParentPanel}
       onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
+      sourceControl={
+        sourceControlPanelTarget
+          ? {
+              ...sourceControlPanelTarget,
+              worktreePath: activeThreadWorktreePath,
+              environments: sourceControlPanelEnvironments,
+              onThreadRefChange: handleSourceControlThreadRefChange,
+            }
+          : null
+      }
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
         keybindings,
@@ -4270,6 +4388,7 @@ export default function ChatView(props: ChatViewProps) {
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
               environmentId={activeThread.environmentId}
+              onDismissThreadError={dismissThreadError}
               providerStatus={visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
@@ -4861,6 +4980,9 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   onComposerFocusRequest={scheduleComposerFocusStable}
                   {...(isGitRepo ? { onOpenChanges: openChangesFromThreadPanelStable } : {})}
+                  {...(sourceControlAvailable
+                    ? { onOpenSourceControl: addSourceControlSurface }
+                    : {})}
                   onRunProjectScript={runProjectScriptStable}
                   onAddProjectScript={saveProjectScriptStable}
                   onUpdateProjectScript={updateProjectScriptStable}
@@ -4968,6 +5090,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
           onAddFiles={addFilesSurfaceStable}
+          onAddSourceControl={addSourceControlSurface}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
@@ -4977,6 +5100,7 @@ export default function ChatView(props: ChatViewProps) {
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
           filesAvailable={activeProject !== null}
+          sourceControlAvailable={sourceControlAvailable}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}

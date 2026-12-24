@@ -79,6 +79,8 @@ function panel(
     onAddBrowserInProfile: noop,
     onAddTerminal: noop,
     onAddDiff: noop,
+    onAddSourceControl: noop,
+    sourceControlAvailable: false,
     onAddFiles: noop,
     onAddPullRequest: noop,
     onAddPullRequests: noop,
@@ -232,7 +234,7 @@ describe("preview file tab context menu", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await vi.waitFor(() => {
-      expect(onKeepFile).toHaveBeenCalledWith("src/preview.ts");
+      expect(onKeepFile).toHaveBeenCalledWith("src/preview.ts", undefined);
     });
     const previewItems = showContextMenu.mock.calls[0]?.[0] as Array<{ id: string; label: string }>;
     expect(previewItems).toContainEqual({ id: "keep-open", label: "Keep open" });
