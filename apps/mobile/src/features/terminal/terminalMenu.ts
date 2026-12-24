@@ -173,7 +173,9 @@ export function projectScriptMenuIcon(icon: ProjectScript["icon"]) {
 export interface ThreadTerminalMenuInput {
   readonly canOpenTerminal: boolean;
   readonly canOperateTerminal: boolean;
-  readonly remoteProjectActionGroups: ReadonlyArray<RemoteProjectActionGroup & { canRun: boolean }>;
+  readonly remoteProjectActionGroups: ReadonlyArray<
+    RemoteProjectActionGroup & { readonly icon: string; readonly canRun: boolean }
+  >;
   readonly onRunRemoteProjectAction: (
     group: RemoteProjectActionGroup,
     script: ProjectScript,
@@ -192,7 +194,8 @@ export function buildThreadTerminalMenu(
   const remoteGroups: AppBarMenuItem[] = props.remoteProjectActionGroups.map((group) => ({
     id: `environment-${group.environmentId}`,
     title: resolve(msg`From ${{ origin: group.environmentLabel }}`),
-    inline: true,
+    // Not inline: iOS draws an inline group's title without its icon.
+    icon: group.icon,
     items: group.scripts.map((script) => ({
       id: `remote-script-${group.environmentId}-${script.id}`,
       title: projectScriptMenuLabel(script, resolve),

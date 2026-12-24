@@ -112,6 +112,7 @@ describe("buildThreadTerminalMenu", () => {
           projectId: ProjectId.make("project"),
           projectCwd: "/remote",
           scripts,
+          icon: "laptopcomputer",
           canRun: true,
         },
       ],
@@ -121,6 +122,7 @@ describe("buildThreadTerminalMenu", () => {
     expect(menuActionsFromAppBarItems(menu!.items)).toMatchObject([
       {
         id: "environment-remote",
+        image: "laptopcomputer",
         subactions: [{ id: "remote-script-remote-setup" }, { id: "remote-script-remote-archive" }],
       },
     ]);
