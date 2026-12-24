@@ -542,6 +542,7 @@ const make = Effect.gen(function* () {
     readonly status: ManifestRow["status"];
     readonly archivedAt: string | null;
     readonly shellJson?: string | null;
+    readonly idleForStop?: boolean;
     readonly originalBytes?: number;
     readonly compressedBytes?: number;
     readonly bumpGeneration?: boolean;
@@ -555,7 +556,11 @@ const make = Effect.gen(function* () {
         VALUES (
           ${input.threadId}, ${input.status}, ${input.archivedAt},
           ${input.bumpGeneration === true ? 1 : 0},
-          json_set(${input.shellJson ?? null}, '$.linkRequestChecksLaterRuns', json('true')),
+          json_set(
+            ${input.shellJson ?? null},
+            '$.linkRequestChecksLaterRuns', json('true'),
+            '$.idleForStop', json(${input.idleForStop === true ? "true" : "false"})
+          ),
           ${input.originalBytes ?? 0}, ${input.compressedBytes ?? 0}, ${updatedAt}
         )
         ON CONFLICT(thread_id) DO UPDATE SET
@@ -892,6 +897,7 @@ const make = Effect.gen(function* () {
           status: "moving",
           archivedAt,
           shellJson,
+          idleForStop: yield* projections.isIdleForStop(threadId),
           originalBytes,
           compressedBytes,
         });
