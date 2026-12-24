@@ -11,6 +11,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -18,6 +20,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 import {
+  LocalMacSigningError,
+  resolveLocalMacSigningIdentity,
+  resolveBuildOptions,
   buildDesktopBundles,
   BundleNotSelfContainedError,
   BuildCommandFailedError,
@@ -1030,6 +1035,102 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       /<key>com\.apple\.developer\.web-browser\.public-key-credential<\/key>\s*<true\/>/u,
     );
   });
+
+  it.effect("signs local macOS artifacts without release provisioning or notarization", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "arm64",
+        [],
+        "A".repeat(40),
+      );
+      const mac = config.mac as Record<string, unknown>;
+      assert.deepStrictEqual(mac.target, ["dmg", "zip"]);
+      assert.equal(mac.type, "development");
+      assert.equal(mac.forceCodeSigning, true);
+      assert.equal(mac.notarize, false);
+      assert.match(String(mac.sign), /[\\/]scripts[\\/]sign-local-macos\.ts$/);
+      assert.notProperty(mac, "provisioningProfile");
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
+  it("requires an unambiguous valid Apple Development identity for local signing", () => {
+    const first = "A".repeat(40);
+    const second = "B".repeat(40);
+    const identities = `  1) ${first} "Apple Development: First (TEAM1)"\n  2) ${second} "Apple Development: Second (TEAM2)"\n     2 valid identities found`;
+    assert.throws(() => resolveLocalMacSigningIdentity(identities), LocalMacSigningError);
+    assert.equal(resolveLocalMacSigningIdentity(identities, first.toLowerCase()), first);
+    assert.throws(
+      () => resolveLocalMacSigningIdentity(identities, "C".repeat(40)),
+      LocalMacSigningError,
+    );
+    assert.throws(
+      () => resolveLocalMacSigningIdentity("0 valid identities found"),
+      LocalMacSigningError,
+    );
+    assert.equal(
+      resolveLocalMacSigningIdentity(`1) ${first} "Apple Development: First (TEAM1)"`),
+      first,
+    );
+    assert.throws(
+      () => resolveLocalMacSigningIdentity(`1) ${first} "Developer ID Application: First"`),
+      LocalMacSigningError,
+    );
+    assert.throws(
+      () =>
+        resolveLocalMacSigningIdentity(
+          `1) ${first} "Apple Development: First" (CSSMERR_TP_CERT_EXPIRED)`,
+        ),
+      LocalMacSigningError,
+    );
+  });
+
+  it.effect("limits local signing to macOS development builds", () =>
+    Effect.gen(function* () {
+      for (const [platform, host, signed, allowed] of [
+        ["mac", "darwin", false, true],
+        ["mac", "darwin", true, false],
+        ["mac", "win32", false, false],
+        ["win", "win32", false, false],
+        ["linux", "linux", false, false],
+      ] as const) {
+        const resolution = resolveBuildOptions({
+          platform: Option.some(platform),
+          target: Option.none(),
+          arch: Option.some("arm64"),
+          buildVersion: Option.none(),
+          outputDir: Option.none(),
+          skipBuild: Option.none(),
+          keepStage: Option.none(),
+          signed: Option.some(signed),
+          localSigning: true,
+          verbose: Option.none(),
+          mockUpdates: Option.none(),
+          mockUpdateServerPort: Option.none(),
+          wslRuntime: Option.none(),
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(HostProcess.Platform, host),
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+        );
+        if (allowed) {
+          assert.equal((yield* resolution).localSigning, true);
+        } else {
+          assert.instanceOf(yield* Effect.flip(resolution), LocalMacSigningError);
+        }
+      }
+    }),
+  );
 
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
