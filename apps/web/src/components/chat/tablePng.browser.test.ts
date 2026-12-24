@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
+import interUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { renderTablePng } from "./tablePng";
 
@@ -50,11 +51,11 @@ async function readPng(blob: Blob, table: HTMLTableElement): Promise<Pixels> {
 }
 
 /** Mounts a table over a known backdrop; disposing removes it. */
-function mountTable(cells: string, style = "") {
-  const host = document.createElement("div");
+function mountTable(cells: string, style = "", doc = document) {
+  const host = doc.createElement("div");
   host.style.cssText = `background: rgb(${BACKDROP.join(",")}); color: white; padding: 40px; font: 14px/20px sans-serif;`;
   host.innerHTML = `<table style="border-collapse: collapse; ${style}"><tbody>${cells}</tbody></table>`;
-  document.body.append(host);
+  doc.body.append(host);
   return {
     table: host.querySelector("table")!,
     [Symbol.dispose]: () => host.remove(),
@@ -62,34 +63,68 @@ function mountTable(cells: string, style = "") {
 }
 
 function textRects(element: Element): DOMRect[] {
-  const range = document.createRange();
+  const range = element.ownerDocument.createRange();
   range.selectNodeContents(element);
   return [...range.getClientRects()];
 }
 
 describe("renderTablePng", () => {
-  it("draws the table at its layout size over the backdrop behind it", async () => {
+  it.each(["main", "detached"])(
+    "draws the table at its layout size in the %s document",
+    async (realm) => {
+      const frame =
+        realm === "detached" ? document.body.appendChild(document.createElement("iframe")) : null;
+      using _frame = { [Symbol.dispose]: () => frame?.remove() };
+      const doc = frame?.contentDocument ?? document;
+      if (frame) {
+        Object.defineProperty(doc.defaultView!, "devicePixelRatio", {
+          value: devicePixelRatio === 1 ? 2 : 1,
+        });
+      }
+      const pixelRatio = doc.defaultView!.devicePixelRatio;
+      using mounted = mountTable(
+        `<tr><td style="border-bottom: 2px solid rgb(255, 0, 0); padding: 8px">Name</td><td style="padding: 8px"></td></tr>`,
+        // A fractional height, so the canvas size is rounded.
+        "width: 300px; height: 40.6px",
+        doc,
+      );
+      const { table } = mounted;
+      const pixels = await readPng(await renderTablePng(table), table);
+      expect(pixels.width).toBe(Math.floor((pixels.origin.width + MARGIN * 2) * pixelRatio));
+      expect(pixels.height).toBe(Math.floor((pixels.origin.height + MARGIN * 2) * pixelRatio));
+      expect(pixels.cornerAlpha).toBe(255);
+
+      // The margin shows the backdrop, the rule keeps its color, and the empty cell stays empty.
+      expect(pixels.at(pixels.origin.left - MARGIN / 2, pixels.origin.top)).toEqual([...BACKDROP]);
+      const [nameCell, emptyCell] = table.querySelectorAll("td");
+      const name = nameCell!.getBoundingClientRect();
+      expect(pixels.at(name.left + name.width / 2, name.bottom - 1)).toEqual([255, 0, 0]);
+      expect(pixels.hasInk(textRects(nameCell!)[0]!)).toBe(true);
+      const empty = emptyCell!.getBoundingClientRect();
+      expect(pixels.hasInk(new DOMRect(empty.left, empty.top, empty.width, empty.height - 2))).toBe(
+        false,
+      );
+    },
+  );
+
+  it("draws with a font loaded only in the detached document and encodes in the worker", async () => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    const doc = frame.contentDocument!;
+    const view = doc.defaultView!;
+    const font = new view.FontFace("Detached Table Fixture", `url("${interUrl}")`);
+    doc.fonts.add(await font.load());
     using mounted = mountTable(
-      `<tr><td style="border-bottom: 2px solid rgb(255, 0, 0); padding: 8px">Name</td><td style="padding: 8px"></td></tr>`,
-      // A fractional height, so the canvas size is rounded.
-      "width: 300px; height: 40.6px",
+      `<tr><td><span style="font: 24px 'Detached Table Fixture', monospace">MMMMMMMM</span></td></tr>`,
+      "",
+      doc,
     );
+    using mainThreadEncode = vi.spyOn(view.OffscreenCanvas.prototype, "convertToBlob");
     const { table } = mounted;
     const pixels = await readPng(await renderTablePng(table), table);
-    expect(pixels.width).toBe(Math.floor((pixels.origin.width + MARGIN * 2) * devicePixelRatio));
-    expect(pixels.height).toBe(Math.floor((pixels.origin.height + MARGIN * 2) * devicePixelRatio));
-    expect(pixels.cornerAlpha).toBe(255);
-
-    // The margin shows the backdrop, the rule keeps its color, and the empty cell stays empty.
-    expect(pixels.at(pixels.origin.left - MARGIN / 2, pixels.origin.top)).toEqual([...BACKDROP]);
-    const [nameCell, emptyCell] = table.querySelectorAll("td");
-    const name = nameCell!.getBoundingClientRect();
-    expect(pixels.at(name.left + name.width / 2, name.bottom - 1)).toEqual([255, 0, 0]);
-    expect(pixels.hasInk(textRects(nameCell!)[0]!)).toBe(true);
-    const empty = emptyCell!.getBoundingClientRect();
-    expect(pixels.hasInk(new DOMRect(empty.left, empty.top, empty.width, empty.height - 2))).toBe(
-      false,
-    );
+    const [text] = textRects(table.querySelector("span")!);
+    expect(pixels.hasInk(new DOMRect(text!.right - 8, text!.top, 8, text!.height))).toBe(true);
+    expect(mainThreadEncode).not.toHaveBeenCalled();
   });
 
   it("draws every line of wrapped text where layout put it", async () => {

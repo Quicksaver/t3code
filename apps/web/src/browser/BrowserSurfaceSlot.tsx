@@ -1,9 +1,10 @@
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { useDetachedPanelWindow } from "../detachedPanels/detachedPanelContext";
 import { useOwnerWindow } from "../lib/ownerWindow";
 import { useReturnToMainWindow } from "../threadPopoutActions";
 
@@ -23,24 +24,26 @@ interface BrowserSurfaceSlotProps {
   readonly layoutVersion?: string | number;
   readonly className?: string;
   readonly fitSourceContent?: boolean;
+  readonly onDetach?: (() => void) | undefined;
   /** Page overlays (find bar, agent cursor) that must paint above the webview. */
   readonly children?: ReactNode;
 }
 
 /**
- * Where a desktop-hosted browser page shows. The page is a webview in the main window, and
- * Electron destroys a webview that moves to another document, so a thread pop-out offers the
- * way back to it instead. Only that explicit action moves the thread.
+ * Electron destroys a webview that moves between documents. The main and detached windows
+ * host their own guests. A thread pop-out lets the user choose where to view an attached tab.
  */
 export function BrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
-  return useOwnerWindow() === window ? (
-    <MainWindowBrowserSurfaceSlot {...props} />
+  const detached = useDetachedPanelWindow();
+  return useOwnerWindow() === window || detached ? (
+    <HostedBrowserSurfaceSlot {...props} />
   ) : (
-    <BrowserInMainWindow className={props.className} />
+    <BrowserInMainWindow {...props} />
   );
 }
 
-function BrowserInMainWindow({ className }: { readonly className?: string | undefined }) {
+function BrowserInMainWindow({ className, onDetach }: BrowserSurfaceSlotProps) {
+  const gt = useGT();
   const returnToMainWindow = useReturnToMainWindow();
   return (
     <Empty className={className}>
@@ -50,6 +53,11 @@ function BrowserInMainWindow({ className }: { readonly className?: string | unde
         </EmptyTitle>
       </EmptyHeader>
       <EmptyContent>
+        {onDetach ? (
+          <Button size="sm" onClick={onDetach}>
+            {gt`Open in new window`}
+          </Button>
+        ) : null}
         <Button size="sm" variant="outline" onClick={() => returnToMainWindow?.()}>
           <T>Return to main window to view browser</T>
         </Button>
@@ -58,7 +66,7 @@ function BrowserInMainWindow({ className }: { readonly className?: string | unde
   );
 }
 
-function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
+function HostedBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
   const {
     tabId,
     visible,
@@ -124,10 +132,11 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
     const panel = element.closest('[data-preview-panel-mode="inline"]');
     if (panel) observed.push(panel);
     // Sidebar width changes move the slot without changing its size or column offset.
-    observed.push(...document.querySelectorAll('[data-slot="sidebar-gap"]'));
+    observed.push(...element.ownerDocument.querySelectorAll('[data-slot="sidebar-gap"]'));
     const stopObserving = observeResize(observed, update);
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
+    const view = element.ownerDocument.defaultView ?? window;
+    view.addEventListener("resize", update);
+    view.addEventListener("scroll", update, true);
     // A sheet slides in with a transform, which moves the slot without resizing anything.
     sheet?.addEventListener("transitionend", update);
     const disconnectFocus = connectBrowserSurfaceFocus(element, tabId);
@@ -135,8 +144,8 @@ function MainWindowBrowserSurfaceSlot(props: BrowserSurfaceSlotProps) {
       stopObserving();
       disconnectFocus();
       sheet?.removeEventListener("transitionend", update);
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
+      view.removeEventListener("resize", update);
+      view.removeEventListener("scroll", update, true);
       if (updateRef.current === update) updateRef.current = null;
       lease.release();
     };

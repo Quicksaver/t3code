@@ -4,6 +4,10 @@ import type { OpenPreviewMutation } from "./browser/openFileInPreview";
 import type { ClosedView, ClosedViewEntry } from "./closedViewStore";
 import { openPreviewSession } from "./components/preview/openPreviewSession";
 import {
+  isDetachedPanelsSupported,
+  useDetachedPanelStore,
+} from "./detachedPanels/detachedPanelStore";
+import {
   openPanelInPlace,
   rightPanelHostRef,
   type RightPanelSurface,
@@ -114,6 +118,7 @@ export async function reopenClosedView(
     });
     if (result._tag === "Failure") return false;
     openPanelInPlace(() => panels.openBrowser(ref, result.value.tabId));
+    redetach(view, `browser:${result.value.tabId}`);
     return true;
   }
   return openPanelInPlace(() => reopenPanelTab(view, options.workspaceAvailable));
@@ -185,5 +190,12 @@ function reopenPanelTab(
     default:
       panels.open(ref, surface.kind);
   }
+  redetach(view, surface.id);
   return true;
+}
+
+/** A tab closed from its own window reopens in a window at its last bounds. */
+function redetach(view: ClosedView, surfaceId: string) {
+  if (!view.detached || !isDetachedPanelsSupported()) return;
+  useDetachedPanelStore.getState().detach(view.threadRef, surfaceId, view.detached.bounds);
 }

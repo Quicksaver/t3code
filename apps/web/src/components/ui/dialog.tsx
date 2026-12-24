@@ -12,7 +12,6 @@ import {
   useState,
 } from "react";
 import { cn } from "~/lib/utils";
-import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import { Button, type ButtonSize, type ButtonVariant } from "~/components/ui/button";
 import {
   DIALOG_BACKDROP_CLASS,
@@ -22,14 +21,16 @@ import {
   DIALOG_POPUP_CLASS,
 } from "~/components/ui/dialog-styles";
 import { ScrollArea } from "~/components/ui/scroll-area";
-import { usePortalContainer } from "./portal-container";
+import { usePortalContainer, usePortalTitlebarHeight } from "./portal-container";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
 const DialogOpenerContext = createContext<HTMLElement | null>(null);
 
 function captureDialogOpener(doc: Document | undefined): HTMLElement | null {
   const active = doc?.activeElement;
-  return active instanceof HTMLElement && active !== doc?.body ? active : null;
+  if (!active || active === doc?.body) return null;
+  const view = active.ownerDocument.defaultView ?? window;
+  return active instanceof HTMLElement || active instanceof view.HTMLElement ? active : null;
 }
 
 function RetainedWhileClosed({ open, children }: { open: boolean; children: ReactNode }) {
@@ -194,7 +195,7 @@ function DialogPopup({
     ),
   });
   // macOS has no CSS window-controls overlay, so use the platform titlebar height.
-  const nativeTitlebarHeight = useNativeTitlebarHeight();
+  const nativeTitlebarHeight = usePortalTitlebarHeight();
   return (
     <DialogPortal>
       {/* Media opens from inside other overlays (a composer chip, a popover), so it sits above them. */}

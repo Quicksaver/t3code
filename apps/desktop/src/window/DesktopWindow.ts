@@ -55,6 +55,11 @@ import * as WslImagePaste from "./WslImagePaste.ts";
 import { makeAltMenuTap } from "./AltMenuTap.ts";
 import { watchMacKeyHold } from "./MacKeyHold.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
+import {
+  isDetachedPanelWindowName,
+  keepsDetachedMenuShortcut,
+  makeDetachedPanelWindows,
+} from "./DetachedPanelWindows.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
@@ -169,6 +174,12 @@ export class DesktopWindow extends Context.Service<
     readonly threadPopout: (name: string) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly runMainContentsCommand: (command: MainWindowContentsCommand) => Effect.Effect<void>;
     readonly syncAppearance: Effect.Effect<void>;
+    readonly detachedPanels: {
+      readonly sync: (visible: readonly string[]) => Effect.Effect<void>;
+      readonly reveal: (name: string) => Effect.Effect<void>;
+      readonly focus: (name: string) => Effect.Effect<void>;
+      readonly close: (name: string) => Effect.Effect<void>;
+    };
   }
 >()("@t3tools/desktop/window/DesktopWindow") {}
 
@@ -519,6 +530,7 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -528,7 +540,7 @@ export const make = Effect.gen(function* () {
   let remoteRequestHeaderOwner: Electron.BrowserWindow | null = null;
   // A thread pop-out is an empty window the main renderer draws into, so it shares that page's
   // process and state. One IPC call from the app's top frame buys one window with that name.
-  const allowedThreadPopoutNames = new Set<string>();
+  const allowedPopupNames = new Set<string>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
   // The theme as of the last sync, for the title bar of a pop-out opened after it.
   let shouldUseDarkColors = false;
@@ -549,6 +561,204 @@ export const make = Effect.gen(function* () {
           : window,
       ),
     );
+
+  const openWebExternalUrl = (url: string) => {
+    if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
+      void runPromise(electronShell.openExternal(url));
+    }
+  };
+
+  const contextMenuContents = new WeakSet<Electron.WebContents>();
+  const installContextMenu = (
+    ownerWindow: Electron.BrowserWindow,
+    contents: Electron.WebContents,
+    isBrowserContents = false,
+  ): void => {
+    if (contextMenuContents.has(contents)) return;
+    contextMenuContents.add(contents);
+    contents.on("context-menu", (event, params) => {
+      event.preventDefault();
+      if (contents.isDestroyed() || ownerWindow.isDestroyed()) return;
+      // Right-clicking a guest may leave native editing roles targeting the host renderer.
+      contents.focus();
+
+      const menuTemplate: Electron.MenuItemConstructorOptions[] = [];
+
+      if (isBrowserContents) {
+        menuTemplate.push(
+          {
+            label: m(msg("Reload")),
+            click: () => {
+              if (!contents.isDestroyed()) contents.reload();
+            },
+          },
+          { type: "separator" },
+        );
+      }
+
+      if (params.misspelledWord) {
+        for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+          menuTemplate.push({
+            label: suggestion,
+            click: () => {
+              if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion);
+            },
+          });
+        }
+        if (params.dictionarySuggestions.length === 0) {
+          menuTemplate.push({ label: m(msg("No suggestions")), enabled: false });
+        }
+        menuTemplate.push({ type: "separator" });
+      }
+
+      if (Option.isSome(ElectronShell.parseSafeExternalUrl(params.linkURL))) {
+        menuTemplate.push(
+          {
+            label: m(msg("Copy Link")),
+            click: () => {
+              void runPromise(electronShell.copyText(params.linkURL));
+            },
+          },
+          { type: "separator" },
+        );
+      }
+
+      const mailtoAddress = parseMailtoAddress(params.linkURL);
+      if (Option.isSome(mailtoAddress)) {
+        menuTemplate.push(
+          {
+            label: m(msg("Copy Email Address")),
+            click: () => {
+              void runPromise(electronShell.copyText(mailtoAddress.value));
+            },
+          },
+          { type: "separator" },
+        );
+      }
+
+      if (params.mediaType === "image") {
+        menuTemplate.push({
+          label: m(msg("Copy Image")),
+          click: () => {
+            void runPromise(
+              Effect.tryPromise({
+                try: () => copyContextMenuImage(contents, params),
+                catch: (cause) => new ContextMenuImageCopyError({ cause }),
+              }).pipe(Effect.catch(() => logWindowWarning("failed to copy context-menu image"))),
+            );
+          },
+        });
+        menuTemplate.push({ type: "separator" });
+      }
+
+      menuTemplate.push(
+        {
+          role: "cut",
+          label: m(msg({ context: "Edit menu item" })`Cut`),
+          enabled: params.editFlags.canCut,
+        },
+        {
+          role: "copy",
+          label: m(msg({ context: "Edit menu item" })`Copy`),
+          enabled: params.editFlags.canCopy,
+        },
+        {
+          role: "paste",
+          label: m(msg({ context: "Edit menu item" })`Paste`),
+          enabled: params.editFlags.canPaste,
+        },
+        {
+          role: "selectAll",
+          label: m(msg({ context: "Edit menu item" })`Select All`),
+          enabled: params.editFlags.canSelectAll,
+        },
+      );
+
+      void runPromise(
+        electronMenu.popupTemplate({
+          window: ownerWindow,
+          template: menuTemplate,
+          ...(params.frame ? { frame: params.frame } : {}),
+          source: Option.some(params.menuSourceType),
+        }),
+      );
+    });
+    contents.on("did-create-window", (popup) => {
+      installContextMenu(popup, popup.webContents, isBrowserContents);
+    });
+  };
+
+  /** Preview webviews may attach to the main window and to detached panel windows. */
+  const installWebviewHost = (window: Electron.BrowserWindow): void => {
+    window.webContents.on("dom-ready", () => {
+      void trackHostComposition(window.webContents).catch(() => {});
+    });
+    window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+      if (
+        typeof params.partition !== "string" ||
+        !previewManager.isBrowserPartition(params.partition)
+      ) {
+        event.preventDefault();
+        return;
+      }
+      // The guest always runs the app's own preload, whatever the element asked for.
+      webPreferences.preload = environment.previewPickPreloadPath;
+      webPreferences.sandbox = true;
+      webPreferences.nodeIntegration = false;
+      webPreferences.nodeIntegrationInSubFrames = false;
+      webPreferences.contextIsolation = true;
+      webPreferences.disableHtmlFullscreenWindowResize = true;
+      // Default mode keys zoom by host across the partition and resets it to app zoom on every
+      // cross-document commit; isolated keeps each tab's zoom on its own frame across navigations.
+      webPreferences.zoomMode = "isolated";
+      if (previewPasskeys.bridgeEnabled) {
+        webPreferences.additionalArguments = [
+          ...(webPreferences.additionalArguments ?? []),
+          PASSKEY_BRIDGE_ARGUMENT,
+        ];
+      }
+      if (!primaryPaste.enabled) {
+        webPreferences.additionalArguments = [
+          ...(webPreferences.additionalArguments ?? []),
+          PRIMARY_PASTE_DISABLED_ARGUMENT,
+        ];
+      }
+    });
+    window.webContents.on("did-attach-webview", (_event, contents) => {
+      installContextMenu(window, contents, true);
+      void runPromise(previewManager.prepareWebview(contents));
+    });
+  };
+
+  let detachedIconOption: { icon: string } | Record<string, never> = {};
+  const detachedPanels = makeDetachedPanelWindows({
+    isQuitting: () => runSync(Ref.get(desktopState.quitting)),
+    windowOptions: () => ({
+      ...detachedIconOption,
+      backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+      title: environment.displayName,
+    }),
+    displays: () => Electron.screen.getAllDisplays().map((display) => display.workArea),
+    onWindowCreated: (window) => {
+      installWebviewHost(window);
+      void runPromise(previewManager.addWebviewHost(window));
+      void runPromise(
+        Effect.gen(function* () {
+          const main = yield* electronWindow.main;
+          if (Option.isSome(main) && !main.value.isDestroyed() && !window.isDestroyed()) {
+            window.webContents.setZoomFactor(main.value.webContents.getZoomFactor());
+          }
+        }),
+      );
+    },
+    onExternalUrl: openWebExternalUrl,
+    keepsMenuShortcut: (input) =>
+      keepsDetachedMenuShortcut(
+        input,
+        environment.platform,
+        PreviewManager.isPreviewEditingShortcut(input, environment.platform),
+      ),
+  });
 
   const currentMainWindow = electronWindow.currentMainOrFirst.pipe(Effect.flatMap(withoutSplash));
 
@@ -578,6 +788,7 @@ export const make = Effect.gen(function* () {
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
     const iconPaths = yield* assets.iconPaths;
     const iconOption = getIconOption(iconPaths, environment.platform);
+    detachedIconOption = iconOption;
     shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
     const persistedBounds = persistedSettings.mainWindowBounds;
@@ -634,6 +845,7 @@ export const make = Effect.gen(function* () {
     }
 
     if (isWsl) WslImagePaste.trackWslImagePaste(window.webContents);
+    holdBackgroundThrottlingOff(window.webContents, "first-reveal", true);
     pendingMainReveals.set(window, Effect.void);
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
@@ -723,178 +935,21 @@ export const make = Effect.gen(function* () {
       yield* electronWindow.destroyAll;
       return Option.none();
     }
-    window.webContents.on("dom-ready", () => {
-      void trackHostComposition(window.webContents).catch(() => {});
-    });
-    window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
-      if (
-        typeof params.partition !== "string" ||
-        !previewManager.isBrowserPartition(params.partition)
-      ) {
-        event.preventDefault();
-        return;
-      }
-      // The guest always runs the app's own preload, whatever the element asked for.
-      webPreferences.preload = environment.previewPickPreloadPath;
-      webPreferences.sandbox = true;
-      webPreferences.nodeIntegration = false;
-      webPreferences.nodeIntegrationInSubFrames = false;
-      webPreferences.contextIsolation = true;
-      webPreferences.disableHtmlFullscreenWindowResize = true;
-      // Default mode keys zoom by host across the partition and resets it to app zoom on every
-      // cross-document commit; isolated keeps each tab's zoom on its own frame across navigations.
-      webPreferences.zoomMode = "isolated";
-      if (previewPasskeys.bridgeEnabled) {
-        webPreferences.additionalArguments = [
-          ...(webPreferences.additionalArguments ?? []),
-          PASSKEY_BRIDGE_ARGUMENT,
-        ];
-      }
-      if (!primaryPaste.enabled) {
-        webPreferences.additionalArguments = [
-          ...(webPreferences.additionalArguments ?? []),
-          PRIMARY_PASTE_DISABLED_ARGUMENT,
-        ];
-      }
-    });
-
-    const contextMenuContents = new WeakSet<Electron.WebContents>();
-    const installContextMenu = (
-      ownerWindow: Electron.BrowserWindow,
-      contents: Electron.WebContents,
-      isBrowserContents = false,
-    ): void => {
-      if (contextMenuContents.has(contents)) return;
-      contextMenuContents.add(contents);
-      contents.on("context-menu", (event, params) => {
-        event.preventDefault();
-        if (contents.isDestroyed() || ownerWindow.isDestroyed()) return;
-        // Right-clicking a guest may leave native editing roles targeting the host renderer.
-        contents.focus();
-
-        const menuTemplate: Electron.MenuItemConstructorOptions[] = [];
-
-        if (isBrowserContents) {
-          menuTemplate.push(
-            {
-              label: m(msg("Reload")),
-              click: () => {
-                if (!contents.isDestroyed()) contents.reload();
-              },
-            },
-            { type: "separator" },
-          );
-        }
-
-        if (params.misspelledWord) {
-          for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
-            menuTemplate.push({
-              label: suggestion,
-              click: () => {
-                if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion);
-              },
-            });
-          }
-          if (params.dictionarySuggestions.length === 0) {
-            menuTemplate.push({ label: m(msg("No suggestions")), enabled: false });
-          }
-          menuTemplate.push({ type: "separator" });
-        }
-
-        if (Option.isSome(ElectronShell.parseSafeExternalUrl(params.linkURL))) {
-          menuTemplate.push(
-            {
-              label: m(msg("Copy Link")),
-              click: () => {
-                void runPromise(electronShell.copyText(params.linkURL));
-              },
-            },
-            { type: "separator" },
-          );
-        }
-
-        const mailtoAddress = parseMailtoAddress(params.linkURL);
-        if (Option.isSome(mailtoAddress)) {
-          menuTemplate.push(
-            {
-              label: m(msg("Copy Email Address")),
-              click: () => {
-                void runPromise(electronShell.copyText(mailtoAddress.value));
-              },
-            },
-            { type: "separator" },
-          );
-        }
-
-        if (params.mediaType === "image") {
-          menuTemplate.push({
-            label: m(msg("Copy Image")),
-            click: () => {
-              void runPromise(
-                Effect.tryPromise({
-                  try: () => copyContextMenuImage(contents, params),
-                  catch: (cause) => new ContextMenuImageCopyError({ cause }),
-                }).pipe(Effect.catch(() => logWindowWarning("failed to copy context-menu image"))),
-              );
-            },
-          });
-          menuTemplate.push({ type: "separator" });
-        }
-
-        menuTemplate.push(
-          {
-            role: "cut",
-            label: m(msg({ context: "Edit menu item" })`Cut`),
-            enabled: params.editFlags.canCut,
-          },
-          {
-            role: "copy",
-            label: m(msg({ context: "Edit menu item" })`Copy`),
-            enabled: params.editFlags.canCopy,
-          },
-          {
-            role: "paste",
-            label: m(msg({ context: "Edit menu item" })`Paste`),
-            enabled: params.editFlags.canPaste,
-          },
-          {
-            role: "selectAll",
-            label: m(msg({ context: "Edit menu item" })`Select All`),
-            enabled: params.editFlags.canSelectAll,
-          },
-        );
-
-        void runPromise(
-          electronMenu.popupTemplate({
-            window: ownerWindow,
-            template: menuTemplate,
-            ...(params.frame ? { frame: params.frame } : {}),
-            source: Option.some(params.menuSourceType),
-          }),
-        );
-      });
-      contents.on("did-create-window", (popup) => {
-        installContextMenu(popup, popup.webContents, isBrowserContents);
-      });
-    };
+    installWebviewHost(window);
     installContextMenu(window, window.webContents);
-    window.webContents.on("did-attach-webview", (_event, contents) => {
-      installContextMenu(window, contents, true);
-      void runPromise(previewManager.prepareWebview(contents));
-    });
+    detachedPanels.attach(window);
 
-    // Popups from every frame in this window arrive here without a caller, so only web links
-    // pass. The app opens editors and other applications over IPC.
+    // Every frame can request a popup. Only the main renderer can authorize a blank one by name.
     const openWebLink = ({ url }: { readonly url: string }) => {
-      if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
-        void runPromise(electronShell.openExternal(url));
-      }
+      openWebExternalUrl(url);
       return { action: "deny" } as const;
     };
     window.webContents.setWindowOpenHandler((details) => {
-      if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
+      if (details.url !== "about:blank" || !allowedPopupNames.delete(details.frameName)) {
         return openWebLink(details);
       }
+      const detachedResponse = detachedPanels.windowOpenResponse(details);
+      if (detachedResponse !== null) return detachedResponse;
       const { workAreaSize } = Electron.screen.getDisplayMatching(window.getBounds());
       return {
         action: "allow",
@@ -966,12 +1021,20 @@ export const make = Effect.gen(function* () {
         for (const popout of threadPopouts.values()) {
           concealPendingQuitWindow(popout);
         }
+        detachedPanels.forEachWindow(concealPendingQuitWindow);
       },
       quit: () => {
         void runPromise(electronApp.quit);
       },
     });
     window.webContents.on("did-create-window", (popout, { frameName }) => {
+      // Every child shares the main window's quit confirmation, even when focus moves.
+      popout.webContents.on("before-input-event", quitShortcutHandler);
+      if (isWsl) WslImagePaste.trackWslImagePaste(popout.webContents);
+      if (isDetachedPanelWindowName(frameName)) {
+        bindGuestShortcuts(popout);
+        return;
+      }
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
@@ -1007,9 +1070,6 @@ export const make = Effect.gen(function* () {
         returnToDisplayAfterRestore(popout, readPopoutState);
       }
       popout.webContents.setWindowOpenHandler(openWebLink);
-      // A focused pop-out must not let the quit shortcut skip its confirmation.
-      popout.webContents.on("before-input-event", quitShortcutHandler);
-      if (isWsl) WslImagePaste.trackWslImagePaste(popout.webContents);
       // The document must stay the empty one the app draws into.
       popout.webContents.on("will-navigate", (event, url) => {
         event.preventDefault();
@@ -1029,7 +1089,10 @@ export const make = Effect.gen(function* () {
       for (const popout of threadPopouts.values()) popout.destroy();
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
-    window.webContents.on("did-navigate", closeThreadPopouts);
+    window.webContents.on("did-navigate", () => {
+      allowedPopupNames.clear();
+      closeThreadPopouts();
+    });
     const altMenuTap =
       environment.platform === "darwin"
         ? undefined
@@ -1047,23 +1110,29 @@ export const make = Effect.gen(function* () {
     if (altMenuTap) {
       window.on("blur", altMenuTap.reset);
     }
-    // A focused Browser page receives the keys instead of the app page.
-    window.webContents.on("did-attach-webview", (_event, contents) => {
-      contents.on("before-input-event", (inputEvent, input) => {
-        // Agent input reaches unfocused pages too; only a page holding keyboard focus counts.
-        if (window.isDestroyed() || !contents.isFocused() || contents.focusedFrame === null) {
-          return;
-        }
-        quitShortcutHandler(inputEvent, input);
-        if (window.isDestroyed()) return;
-        altMenuTap?.onKey(input);
-      });
-      if (altMenuTap) {
-        contents.on("input-event", (_inputEvent, input) => {
-          if (input.type === "mouseDown" || input.type === "mouseWheel") altMenuTap.disarm();
+    function bindGuestShortcuts(
+      host: Electron.BrowserWindow,
+      menuTap?: ReturnType<typeof makeAltMenuTap>,
+    ) {
+      // A focused Browser page receives the keys instead of the app page.
+      host.webContents.on("did-attach-webview", (_event, contents) => {
+        contents.on("before-input-event", (inputEvent, input) => {
+          // Agent input reaches unfocused pages too; only a page holding keyboard focus counts.
+          if (host.isDestroyed() || !contents.isFocused() || contents.focusedFrame === null) {
+            return;
+          }
+          quitShortcutHandler(inputEvent, input);
+          if (host.isDestroyed()) return;
+          menuTap?.onKey(input);
         });
-      }
-    });
+        if (menuTap) {
+          contents.on("input-event", (_inputEvent, input) => {
+            if (input.type === "mouseDown" || input.type === "mouseWheel") menuTap.disarm();
+          });
+        }
+      });
+    }
+    bindGuestShortcuts(window, altMenuTap);
     window.webContents.on("before-input-event", (event, input) => {
       quitShortcutHandler(event, input);
       if (window.isDestroyed()) return;
@@ -1290,7 +1359,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
-      window.webContents.setBackgroundThrottling(true);
+      holdBackgroundThrottlingOff(window.webContents, "first-reveal", false);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
@@ -1546,7 +1615,7 @@ export const make = Effect.gen(function* () {
     }),
     allowThreadPopout: Effect.fn("desktop.window.allowThreadPopout")(function* (name) {
       yield* Effect.sync(() => {
-        allowedThreadPopoutNames.add(name);
+        allowedPopupNames.add(name);
       });
     }),
     revealThreadPopout: Effect.fn("desktop.window.revealThreadPopout")(function* (name) {
@@ -1577,6 +1646,16 @@ export const make = Effect.gen(function* () {
         yield* syncWindowAppearance(popout, true, shouldUseDarkColors, environment.platform);
       }
     }).pipe(Effect.withSpan("desktop.window.syncAppearance")),
+    detachedPanels: {
+      sync: (visible) => Effect.sync(() => detachedPanels.sync(visible)),
+      reveal: (name) => Effect.sync(() => detachedPanels.reveal(name)),
+      focus: (name) => Effect.sync(() => detachedPanels.focus(name)),
+      close: (name) =>
+        Effect.sync(() => {
+          allowedPopupNames.delete(name);
+          detachedPanels.close(name);
+        }),
+    },
   });
 });
 

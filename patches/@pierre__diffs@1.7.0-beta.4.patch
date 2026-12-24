@@ -44,6 +44,37 @@ index 6e7b486a02a0f9f9d2c57ea3d9e95b706925e72a..ddb71ccb45915f5011ca0eed5aa2d09e
  	}
  	customElements.define(DIFFS_TAG_NAME, FileDiffContainer);
  }
+diff --git a/dist/components/CodeView.js b/dist/components/CodeView.js
+index 0b14f541214c7319e259bc88b9747c543f295d5d..46408f7dd3fa76c6f31955aba37ec9bd1d8d9fa6 100644
+--- a/dist/components/CodeView.js
++++ b/dist/components/CodeView.js
+@@ -597,7 +597,7 @@ var CodeView = class CodeView {
+ 			if (selected == null || selected.collapsed) continue;
+ 			const line = getCodeLineElement(selected.startContainer);
+ 			if (line == null || !shadowRoot.contains(line) || line !== getCodeLineElement(selected.endContainer)) continue;
+-			const range = document.createRange();
++			const range = shadowRoot.ownerDocument.createRange();
+ 			range.setStart(selected.startContainer, selected.startOffset);
+ 			range.setEnd(selected.endContainer, selected.endOffset);
+ 			const text = range.toString();
+@@ -938,7 +938,7 @@ var CodeView = class CodeView {
+ 		this.promotePendingPooledElements();
+ 		let element = this.elementPool.pop();
+ 		while (element != null && !this.isElementPoolGenerationCurrent(element)) element = this.elementPool.pop();
+-		element ??= document.createElement(DIFFS_TAG_NAME);
++		element ??= (this.root?.ownerDocument ?? document).createElement(DIFFS_TAG_NAME);
+ 		this.markElementPoolGenerationCurrent(element);
+ 		return element;
+ 	}
+@@ -2777,7 +2777,7 @@ function hasItemLayoutOptionChanged(previousOptions, nextOptions) {
+ 	return (previousOptions.overflow ?? "scroll") !== (nextOptions.overflow ?? "scroll") || (previousOptions.disableLineNumbers ?? false) !== (nextOptions.disableLineNumbers ?? false) || (previousOptions.disableFileHeader ?? false) !== (nextOptions.disableFileHeader ?? false) || previousOptions.unsafeCSS !== nextOptions.unsafeCSS || (previousOptions.diffStyle ?? "split") !== (nextOptions.diffStyle ?? "split") || (previousOptions.diffIndicators ?? "bars") !== (nextOptions.diffIndicators ?? "bars") || (previousOptions.hunkSeparators ?? "line-info") !== (nextOptions.hunkSeparators ?? "line-info") || (previousOptions.expandUnchanged ?? false) !== (nextOptions.expandUnchanged ?? false) || (previousOptions.collapsedContextThreshold ?? 1) !== (nextOptions.collapsedContextThreshold ?? 1);
+ }
+ function getCodeLineElement(node) {
+-	return (node instanceof Element ? node : node.parentElement)?.closest("[data-line]") ?? void 0;
++	return (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest("[data-line]") ?? void 0;
+ }
+ function hasSearchIndexOptionChanged(previousOptions, nextOptions) {
+ 	return (previousOptions.diffStyle ?? "split") !== (nextOptions.diffStyle ?? "split") || (previousOptions.expandUnchanged ?? false) !== (nextOptions.expandUnchanged ?? false) || (previousOptions.collapsedContextThreshold ?? 1) !== (nextOptions.collapsedContextThreshold ?? 1);
 diff --git a/dist/dom/ColumnReconciler.js b/dist/dom/ColumnReconciler.js
 index 545a3446a17190214924f5fc445c51bb1a24db52..cff0a2f575febc75b65ceda077c1fce0f607e752 100644
 --- a/dist/dom/ColumnReconciler.js

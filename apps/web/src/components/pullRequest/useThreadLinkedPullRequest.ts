@@ -82,7 +82,7 @@ export function useThreadLinkedPullRequest(input: {
       openPanelInPlace(() =>
         useRightPanelStore
           .getState()
-          .openPullRequest(serverThreadRef, withPullRequestUrlHost(replacement)),
+          .openPullRequest(serverThreadRef, withPullRequestUrlHost(replacement), true),
       );
     }
 

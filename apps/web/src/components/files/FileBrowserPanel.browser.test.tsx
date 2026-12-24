@@ -62,8 +62,8 @@ vi.mock("~/localApi", async (importOriginal) => {
 });
 vi.mock("~/hooks/useWorkspaceMutationRefresh", () => ({ useWorkspaceMutationRefresh: () => {} }));
 
-function findTreeRow(path: string): HTMLElement | null {
-  for (const host of document.querySelectorAll("*")) {
+function findTreeRow(path: string, parent: ParentNode = document): HTMLElement | null {
+  for (const host of parent.querySelectorAll("*")) {
     const row = host.shadowRoot?.querySelector<HTMLElement>(`[data-item-path="${path}"]`);
     if (row) return row;
   }
@@ -245,6 +245,36 @@ describe("FileBrowserPanel", () => {
     await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
     openContextMenu(findTreeRow("README.md")!);
     await vi.waitFor(() => expect(downloadFile).toHaveBeenCalledWith("/repo-tilde", "README.md"));
+  });
+
+  it("opens the selected file again in a Files panel rendered in another window", async () => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    const doc = frame.contentDocument!;
+    const container = doc.body.appendChild(doc.createElement("div"));
+    container.style.height = "200px";
+    const onOpenFile = vi.fn();
+    await using screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={onOpenFile}
+        workspaceMutationId={null}
+      />,
+      { container },
+    );
+    const row = () => findTreeRow("README.md", screen.container);
+    await vi.waitFor(() => expect(row()).not.toBeNull());
+    row()!.click();
+    await vi.waitFor(() =>
+      expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("README.md", "preview"),
+    );
+    expect(row()?.getAttribute("aria-selected")).toBe("true");
+    row()!.click();
+    expect(onOpenFile).toHaveBeenCalledTimes(2);
   });
 
   it("search keeps typed spaces and casing while filtering", async () => {

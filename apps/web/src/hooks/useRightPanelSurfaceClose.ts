@@ -7,8 +7,8 @@ import {
 } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { projectActionTitle } from "~/lib/projectActionLabels";
+import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
@@ -202,33 +202,35 @@ export function useRightPanelSurfaceClose(input: {
     });
   };
 
-  const closeSurface = useStableCallback((surface: RightPanelSurface) => {
-    if (!threadRef) return;
-    if (surface.kind === "preview") {
-      closeSurfaces([surface]);
-      return;
-    }
-    if (
-      surface.kind !== "terminal" ||
-      !readEnvironmentScope(
-        surface.actionTarget?.environmentId ?? threadRef.environmentId,
-        AuthTerminalOperateScope,
-      )
-    ) {
-      finishClose([surface]);
-      return;
-    }
-    const actionTitle = projectActionTitle(surface.actionTarget);
-    const otherLabels = surface.terminalIds
-      .filter((terminalId) => terminalId !== surface.activeTerminalId)
-      .map((id) => actionTitle ?? labelFor(id));
-    void confirmTerminalClose(
-      [actionTitle ?? labelFor(surface.activeTerminalId), ...otherLabels],
-      view,
-    ).then((confirmed) => {
-      if (confirmed) finishClose([surface]);
-    });
-  });
+  const closeSurface = useStableCallback(
+    (surface: RightPanelSurface, sourceView: Window = view) => {
+      if (!threadRef) return;
+      if (surface.kind === "preview") {
+        closeSurfaces([surface]);
+        return;
+      }
+      if (
+        surface.kind !== "terminal" ||
+        !readEnvironmentScope(
+          surface.actionTarget?.environmentId ?? threadRef.environmentId,
+          AuthTerminalOperateScope,
+        )
+      ) {
+        finishClose([surface]);
+        return;
+      }
+      const actionTitle = projectActionTitle(surface.actionTarget);
+      const otherLabels = surface.terminalIds
+        .filter((terminalId) => terminalId !== surface.activeTerminalId)
+        .map((id) => actionTitle ?? labelFor(id));
+      void confirmTerminalClose(
+        [actionTitle ?? labelFor(surface.activeTerminalId), ...otherLabels],
+        sourceView,
+      ).then((confirmed) => {
+        if (confirmed) finishClose([surface]);
+      });
+    },
+  );
   const closeOtherSurfaces = useStableCallback((surface: RightPanelSurface) =>
     closeSurfaces(surfaces.filter((entry) => entry.id !== surface.id)),
   );

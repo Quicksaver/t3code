@@ -1,15 +1,19 @@
+import { projectActionThreadId } from "@t3tools/client-runtime/project-actions";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
+import { focusDetachedPanel, focusThreadWindow } from "../detachedPanels/detachedPanelActions";
+import { isDetachedPanelsSupported, isSurfaceDetached } from "../detachedPanels/detachedPanelStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import { focusActivePanelTerminal, focusTerminal, type TerminalFocusOwner } from "./terminalFocus";
+import { focusTerminal, type TerminalFocusOwner } from "./terminalFocus";
 
 export function cycleThreadTerminal(
   threadRef: ScopedThreadRef,
   owner: TerminalFocusOwner,
   direction: "previous" | "next",
   canUseTerminal: (environmentId: EnvironmentId, projectId?: ProjectId) => boolean,
+  detachedSurfaceId?: string,
 ): boolean {
   const offset = direction === "next" ? 1 : -1;
   if (owner === "drawer") {
@@ -33,7 +37,8 @@ export function cycleThreadTerminal(
 
   const panels = useRightPanelStore.getState();
   const panel = selectThreadRightPanelState(panels.byThreadKey, threadRef);
-  if (!panel.isOpen) return false;
+  const sourceSurfaceId = detachedSurfaceId ?? panel.activeSurfaceId;
+  if (!panel.isOpen && detachedSurfaceId === undefined) return false;
   const terminals = panel.surfaces.flatMap((surface) => {
     if (surface.kind !== "terminal") return [];
     const target = surface.actionTarget;
@@ -43,19 +48,34 @@ export function cycleThreadTerminal(
     );
     const terminalIds = available
       ? surface.terminalIds
-      : surface.id === panel.activeSurfaceId
+      : surface.id === sourceSurfaceId
         ? [surface.activeTerminalId]
         : [];
     return terminalIds.map((terminalId) => ({ surface, terminalId, available }));
   });
   const index = terminals.findIndex(
     ({ surface, terminalId }) =>
-      surface.id === panel.activeSurfaceId && terminalId === surface.activeTerminalId,
+      surface.id === sourceSurfaceId && terminalId === surface.activeTerminalId,
   );
   if (index === -1) return false;
   const target = terminals[(index + offset + terminals.length) % terminals.length];
   if (!target?.available) return false;
-  panels.activateTerminal(threadRef, target.surface.id, target.terminalId);
-  focusActivePanelTerminal(threadRef);
+  const surfaceId = target.surface.id;
+  const targetDetached = isDetachedPanelsSupported() && isSurfaceDetached(threadRef, surfaceId);
+  panels.activateTerminal(threadRef, surfaceId, target.terminalId, {
+    selectSurface: detachedSurfaceId === undefined || !targetDetached,
+  });
+  if (!targetDetached) panels.activateSurface(threadRef, surfaceId);
+  if (surfaceId !== sourceSurfaceId) {
+    if (targetDetached) focusDetachedPanel(threadRef, surfaceId);
+    else if (detachedSurfaceId !== undefined) {
+      focusThreadWindow(threadRef);
+    }
+  }
+  const destination = target.surface.actionTarget;
+  const targetRef = destination
+    ? { environmentId: destination.environmentId, threadId: projectActionThreadId(destination) }
+    : threadRef;
+  focusTerminal(targetRef, target.terminalId);
   return true;
 }

@@ -147,12 +147,31 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 
 In the desktop app, enable **Settings → Labs → Thread pop-out windows**. Then choose **Pop out into window** from the thread's title menu, its right-click menu in the sidebar, or the command palette. You can also bind a key to `thread.popout`. The thread opens in its own window, so you can keep it on another screen while you work in the main window.
 
-- A pop-out shows one thread with its thread details, terminal, and right panel. Files, diffs, pull requests, and commands you open or run there stay in that window. It has no thread list.
-- To bring a thread back, choose **Return to main window** from the pop-out's title menu, or **Bring back here** in the main window. Closing the pop-out also returns the thread, and leaves the main window where it is. A running turn and open terminals continue.
+- A pop-out shows one thread with its thread details, terminal, and right panel. It has no thread list. You can [open individual tabs in separate windows](#open-panel-tabs-in-their-own-windows) while the thread stays in the pop-out.
+- To bring a thread back, choose **Return to main window** from the pop-out's title menu, or **Bring back here** in the main window. Closing the pop-out also returns the thread and leaves the main window where it is. A running turn and open terminals continue.
 - When you follow a link to another thread from a pop-out, its own window comes forward if it has one. Otherwise, the thread opens in the main window. A quote takes you to the quoted text in the window that shows it.
 - New threads, Settings, and the command palette open in the main window. The pop-out stays open.
-- A browser tab that the desktop app hosts stays in the main window. Its tab in the pop-out offers **Return to main window to view browser**. Side chats and other threads opened as right-panel tabs show again when the thread returns.
+- An attached browser tab hosted by the desktop app stays in the main window. Choose **Return to main window to view browser** to keep the page loaded, or **Open in new window** to reload it in a separate window.
+- Side chats and other threads opened as right-panel tabs show again when the thread returns.
 - Pop-outs close with the main window.
+
+## Open panel tabs in their own windows
+
+In the desktop app, open an existing thread and choose **Open in new window** beside the right panel's maximize button or from a tab's right-click menu. You can do this with **Thread pop-out windows** turned off. Terminals, Files, individual files, diffs, pull requests, Linked items, browser tabs and connected devices can open separately. Side chats, subagents, linked threads and issues stay in the panel.
+
+Select the tab or choose **Show window** to bring its existing window forward. Choose **Re-attach** in either window or right-click the tab and choose **Move back to panel** to put it back where the thread is now.
+
+- **Detach a tab, then pop out the thread.** The tab stays in its own window. Reattaching it brings the thread's pop-out forward and opens the tab there.
+- **Pop out the thread, then detach a tab.** Choose **Return to main window** to bring the thread back while leaving the tab separate. Reattaching it now opens the tab in the main window.
+- **Close the thread pop-out.** The main window stays where it is. Unless it shows the same thread, the detached windows hide until you return to their thread. Switching chats in the main window leaves other pop-outs and their panels visible.
+
+Each detached file preview has its own file explorer. Single-click another file there to replace that preview. Browsing in the thread's panel leaves the separate preview open. If the panel already has a preview when you reattach yours, the returning file stays open as a regular tab.
+
+A [desktop-hosted browser](./browser.md#open-and-navigate) keeps its page loaded when you move the thread. Detaching or reattaching the browser itself reloads the page. If you reattach the browser while its thread is in a pop-out, the page loads in the main window. The pop-out offers the same two choices described above.
+
+Only the tab's own shortcuts work in its window. For example, splitting a terminal affects the focused terminal. **Next Terminal** and **Previous Terminal** follow tab and split order, bringing the destination window forward and opening the panel if needed.
+
+Closing a panel window closes its tab, with the usual confirmation. If you reopen a supported tab with [`mod+shift+t`](./keybindings.md#reserved-and-platform-shortcuts), it returns in its own window. After restarting T3 Code, open the thread to restore its detached windows at their saved sizes and positions. On macOS, showing a detached window while T3 Code is in full screen opens a separate full-screen space and switches to it.
 
 ## Side chats
 

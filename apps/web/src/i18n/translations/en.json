@@ -12672,5 +12672,10 @@
   "9966d70f7847b300": "Committing",
   "9220faeeeac8c573": "Stashing",
   "27efce8df8a5061d": "Loading diff...",
-  "03cd08281f414ebf": "Version Control panel is unavailable for this connection runtime."
+  "03cd08281f414ebf": "Version Control panel is unavailable for this connection runtime.",
+  "7df43f502580cf04": "Move back to panel",
+  "191d679d77d4fa30": "File",
+  "9adb474d32ca4ce3": "Re-attach",
+  "b0bb75d07aed2952": "This tab is open in its own window.",
+  "251970aaab9d3e6a": "Open in new window"
 }

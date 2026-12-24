@@ -109,14 +109,13 @@ whose `navigate` asks for a place to be shown: in the window of the thread it na
 the main window, which comes to the front. Nothing a pop-out does on its own thread changes the
 route, so its quote links are kept in `threadPopoutStore`, not in the URL.
 
-It is desktop only. All of the app's code runs in the main page, and Chromium stops the frames,
-timers and resize observers of a page that is covered, minimized or in a background tab, which
-freezes every pop-out that page draws. The desktop main process turns background throttling off
-for the main window while a pop-out is open. A browser has no such switch.
+Both window types are desktop only. Chromium can suspend frames, timers and resize observers in the covered main page that drives their portals. Electron keeps that page running while any thread pop-out is open or any detached panel is visible and unminimized. These holds share `backgroundThrottling.ts` with frame capture and first reveal so releasing one cannot suspend another.
+
+A detached panel belongs to a scoped thread and surface, independent of which window shows the thread. `DetachedPanelsHost` keeps the native window alive when `ChatView` moves. Each visible chat registers its own close handler. Deriving visibility or the reattachment target from the main route alone would hide another window's panels or send actions to the wrong chat.
 
 The code runs in one window and the nodes live in another, so:
 
-- The pop-out's document makes its nodes with the main document's `createElement` and similar
+- The thread pop-out's document makes its nodes with the main document's `createElement` and similar
   methods, so nodes that React or a library makes stay instances of the main window's `Element`, and
   `instanceof` checks keep working. Markup parsed from `innerHTML` and events do not: a key pressed
   in a pop-out is a `KeyboardEvent` of that window. Key routing uses `isElementOfAnyWindow()`.
@@ -141,9 +140,7 @@ The code runs in one window and the nodes live in another, so:
   `Suspense`. React can delay committing a suspended tree, and
   Tiptap destroys an editor that is not committed right after its first render. A lazy chat
   crashed the composer on the first pop-out of each launch.
-- A desktop-hosted browser page is a webview in the main document, and Electron destroys a
-  webview that moves. `BrowserSurfaceSlot` does not present it in a pop-out; it offers the way
-  back instead.
+- Electron destroys a webview that moves between documents. The app shell hosts an attached guest in the main document and a detached guest in its own panel window. Moving the thread must leave both hosts in place. A thread pop-out offers to detach the browser or return the thread. Panel windows use the shared style mirror but keep their own element factories so Electron creates the webview in the correct document.
 
 ## React Compiler
 

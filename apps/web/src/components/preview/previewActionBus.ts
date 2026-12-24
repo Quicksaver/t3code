@@ -9,11 +9,21 @@ export type PreviewAction =
   | "reset-zoom"
   | "find";
 
+/** Preview keybinding commands a detached browser window handles itself. */
+export const PREVIEW_COMMAND_ACTIONS: Readonly<Record<string, PreviewAction>> = {
+  "preview.refresh": "refresh",
+  "preview.focusUrl": "focus-url",
+  "preview.zoomIn": "zoom-in",
+  "preview.zoomOut": "zoom-out",
+  "preview.resetZoom": "reset-zoom",
+  "preview.find": "find",
+};
+
 const EVENT_NAME = "t3code:preview-action";
 
 /**
- * An action for the right panel of one window: `view`, which is this page's unless a thread
- * pop-out sends or hears it. Each window's panel belongs to a different thread.
+ * Send actions to the window holding the preview. A thread and its detached browsers share
+ * one renderer, but each listens on its own window.
  */
 export function dispatchPreviewAction(action: PreviewAction, view?: Window): void {
   if (typeof window === "undefined") return;
