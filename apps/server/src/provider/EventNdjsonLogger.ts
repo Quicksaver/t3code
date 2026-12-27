@@ -80,6 +80,7 @@ export type EventNdjsonStream = "native" | "canonical" | "orchestration";
 export interface EventNdjsonLogStore {
   readonly filePath: string;
   readonly logger: (stream: EventNdjsonStream) => ProviderEventLoggers.EventNdjsonLogger;
+  readonly closeThread: (threadId: ThreadId) => Effect.Effect<void>;
   readonly close: () => Effect.Effect<void>;
 }
 
@@ -752,16 +753,15 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
   }, Effect.uninterruptible);
 
   // Detach only after acquiring the writer so at most one batch waits behind the active append.
-  const flushPending = writer.withPermit(
-    Effect.gen(function* () {
-      const batch = pending;
-      pending = undefined;
-      yield* flush(batch?.records ?? []);
-      if (batch && batch.dropped > 0) {
-        yield* logWarning("provider event log buffer full", { droppedRecords: batch.dropped });
-      }
-    }),
-  );
+  const flushPendingBatch = Effect.gen(function* () {
+    const batch = pending;
+    pending = undefined;
+    yield* flush(batch?.records ?? []);
+    if (batch && batch.dropped > 0) {
+      yield* logWarning("provider event log buffer full", { droppedRecords: batch.dropped });
+    }
+  });
+  const flushPending = writer.withPermit(flushPendingBatch);
 
   const enqueue = Effect.fnUntraced(function* (record: PendingRecord) {
     if (resolved.batchWindowMs === 0) {
@@ -810,6 +810,16 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
     ).pipe(Effect.ensuring(Scope.close(timerScope, Exit.void)), Effect.uninterruptible),
   );
 
+  const closeThread = (threadId: ThreadId) =>
+    writer.withPermit(
+      Effect.gen(function* () {
+        yield* flushPendingBatch;
+        const segment = resolveThreadSegment(threadId);
+        writerState.sinks.delete(segment);
+        writerState.writtenSinceRetention.delete(segment);
+      }),
+    );
+
   const loggerViews = new Map<EventNdjsonStream, ProviderEventLoggers.EventNdjsonLogger>();
   const logger = (stream: EventNdjsonStream): ProviderEventLoggers.EventNdjsonLogger => {
     const existing = loggerViews.get(stream);
@@ -835,11 +845,12 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
     const view = {
       filePath,
       write,
+      closeThread,
       close: () => Effect.void,
     } satisfies ProviderEventLoggers.EventNdjsonLogger;
     loggerViews.set(stream, view);
     return view;
   };
 
-  return { filePath, logger, close: () => shutdown } satisfies EventNdjsonLogStore;
+  return { filePath, logger, closeThread, close: () => shutdown } satisfies EventNdjsonLogStore;
 });

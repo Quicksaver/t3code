@@ -22,6 +22,7 @@ import {
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
+  type OrchestrationV2ActiveThreadIds,
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
   isProviderNativeSubagentThread,
@@ -43,6 +44,7 @@ import {
   OrchestrationV2RunJson as OrchestrationV2RunJsonSchema,
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
+  OrchestrationV2ThreadShellJson as OrchestrationV2ThreadShellJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   orchestrationV2RunWorkStartedAt,
@@ -121,6 +123,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
@@ -906,6 +909,9 @@ export interface OlderSettledThreadsListing {
 }
 
 export interface ProjectionStoreV2Shape {
+  readonly getActiveThreadIds: (
+    threadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<OrchestrationV2ActiveThreadIds, ProjectionStoreV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
@@ -949,6 +955,8 @@ export interface ProjectionStoreV2Shape {
   readonly listIdleAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  /** Whether Stop can still skip a child after its conversation rows move to cold storage. */
+  readonly isIdleForStop: (threadId: ThreadId) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** The thread that delegated this app-owned task. */
   readonly findAppOwnedTaskThreadId: (
     taskId: NodeId,
@@ -1898,7 +1906,56 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "runningSubagentCount"
   >;
 
+/** SQL over `thread_archive_manifests`: the thread's conversation rows live in its cold bundle. */
+export const COLD_MANIFEST_SQL = "status IN ('moving', 'cold')";
+
+// What a cold thread's shell shows for each field the thread payload does not hold. "frozen" fields
+// come from rows ThreadColdStorage moves, so it saves them first. "live" ones stay current without them.
+const COLD_SHELL_DERIVED_FIELDS = {
+  latestRunId: "frozen",
+  latestRunRequestedAt: "frozen",
+  latestRunStartedAt: "frozen",
+  latestRunCompletedAt: "frozen",
+  latestRunStopRequested: "frozen",
+  latestRunBackgroundWake: "frozen",
+  latestRunQuiet: "frozen",
+  latestRunPermissionDenied: "frozen",
+  activeRunId: "frozen",
+  activityRunStatus: "frozen",
+  activityRunStartedAt: "frozen",
+  blockedOnThreadWait: "frozen",
+  status: "frozen",
+  lastError: "frozen",
+  lastErrorClass: "frozen",
+  lastErrorCode: "frozen",
+  usageLimitResetAt: "frozen",
+  pendingRuntimeRequest: "frozen",
+  latestVisibleMessage: "frozen",
+  latestUserMessageAt: "frozen",
+  latestUserAuthoredMessageAt: "frozen",
+  hasActionableProposedPlan: "frozen",
+  pendingBackgroundTasks: "frozen",
+  runningSubagentCount: "frozen",
+  providerInstanceHistory: "frozen",
+  itemCount: "frozen",
+  visibleItemCount: "frozen",
+  handoffBlocked: "frozen",
+  goal: "live",
+  pendingGuestMessageCount: "live",
+} as const satisfies Record<
+  Exclude<keyof OrchestrationV2ThreadShell, keyof OrchestrationV2AppThread>,
+  "frozen" | "live"
+>;
+const FROZEN_SHELL_FIELDS = Struct.keys(COLD_SHELL_DERIVED_FIELDS).filter(
+  (field) => COLD_SHELL_DERIVED_FIELDS[field] === "frozen",
+);
+
+const decodeColdShell = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2ThreadShellJsonSchema),
+);
+
 type ShellThreadRow = {
+  readonly cold_shell_json: string | null;
   readonly thread_id: string;
   readonly payload_json: string;
   readonly updated_at: string;
@@ -3125,7 +3182,7 @@ const INLINE_WORK_OUTPUT = new RegExp(
 const TOOL_NAME_PREFIX = /"toolName":"/i;
 const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.widget.set)"/is;
 
-const isInlineWorkOutput = (payloadJson: string) => {
+export const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
   const toolName = TOOL_NAME_PREFIX.exec(payloadJson);
   return (
@@ -10409,15 +10466,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
     // Stricter than Stop's own check, which still decides for every child this leaves out. A child
-    // with a missing or unreadable thread row is left out too.
-    const listIdleAppOwnedChildThreadIds: ProjectionStoreV2Shape["listIdleAppOwnedChildThreadIds"] =
-      (threadId) =>
-        sql<{ readonly thread_id: string }>`
+    // with a missing or unreadable thread row is left out too. Cold storage saves the answer as
+    // `idleForStop`, so a new clause that reads rows it moves needs a new marker name to recheck
+    // archived children.
+    const selectIdleThreads = (candidates: Statement.Fragment) =>
+      sql<{ readonly thread_id: string }>`
         SELECT t.thread_id
-        FROM (
-          SELECT DISTINCT child_thread_id FROM orchestration_v2_projection_subagents
-          WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
-        ) AS child
+        FROM (${candidates}) AS child
         CROSS JOIN orchestration_v2_projection_threads AS t ON t.thread_id = child.child_thread_id
         WHERE CASE WHEN json_valid(t.payload_json)
             THEN COALESCE(json_type(t.payload_json, '$.limitRecovery'), 'null') = 'null'
@@ -10428,6 +10483,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ELSE 1 END
               )
             ELSE 0 END
+          AND NOT EXISTS (
+            -- A cold child's runs and items are in its bundle. Without the marker saved when
+            -- they moved, Stop has to restore and check them.
+            SELECT 1 FROM thread_archive_manifests
+            WHERE thread_id = t.thread_id AND ${sql.literal(COLD_MANIFEST_SQL)}
+              AND CASE WHEN json_valid(shell_json)
+                THEN json_type(shell_json, '$.idleForStop') END IS NOT 'true'
+          )
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_subagents AS nested
             WHERE nested.thread_id = t.thread_id
@@ -10467,10 +10530,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 INDEXED BY orchestration_v2_projection_provider_threads_pending_tasks_idx
               WHERE owner_node_id IS NOT NULL AND ${providerThreadHasPendingBackgroundTasks}
             )
-          )`.pipe(
+          )`;
+    const listIdleAppOwnedChildThreadIds: ProjectionStoreV2Shape["listIdleAppOwnedChildThreadIds"] =
+      (threadId) =>
+        selectIdleThreads(sql`
+          SELECT DISTINCT child_thread_id FROM orchestration_v2_projection_subagents
+          WHERE thread_id = ${threadId} AND origin = 'app_owned' AND child_thread_id IS NOT NULL
+        `).pipe(
           Effect.map((rows) => rows.map((row) => ThreadId.make(row.thread_id))),
           Effect.mapError(controlReadError(threadId)),
         );
+    // Provider threads stay hot, but one owned by a node can't be traced to this thread once its
+    // nodes have moved, so background work it starts later would go unseen.
+    const isIdleForStop: ProjectionStoreV2Shape["isIdleForStop"] = (threadId) =>
+      sql`${selectIdleThreads(sql`SELECT ${threadId} AS child_thread_id`)}
+          AND NOT EXISTS (${nodesOwningProviderThreads(threadId)})`.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(controlReadError(threadId)),
+      );
     // Subagents and side chats share their parent's root, so the root index bounds the read.
     const listLiveNestedThreads: ProjectionStoreV2Shape["listLiveNestedThreads"] = (threadId) =>
       sql<{ readonly thread_id: string; readonly parent_thread_id: string }>`SELECT
@@ -13492,6 +13569,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               t.thread_id,
               t.payload_json,
               t.updated_at,
+              CASE WHEN t.archived_at IS NOT NULL THEN (
+                SELECT shell_json FROM thread_archive_manifests
+                WHERE thread_id = t.thread_id AND ${sql.literal(COLD_MANIFEST_SQL)}
+              ) END AS cold_shell_json,
               ${inheritsShellHistory} AS inherits_history,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
@@ -14481,6 +14562,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         activityRunStartedAt: startedAt === null ? null : DateTime.makeUnsafe(startedAt),
       };
     };
+    const withColdShellSummary = (shell: OrchestrationV2ThreadShell, summary: string) =>
+      decodeColdShell(summary).pipe(
+        Effect.map((frozen) => {
+          const derived: Partial<OrchestrationV2ThreadShell> = {};
+          for (const field of FROZEN_SHELL_FIELDS) {
+            if (frozen[field] !== undefined) Object.assign(derived, { [field]: frozen[field] });
+          }
+          return { ...shell, ...derived };
+        }),
+        Effect.orElseSucceed(() => shell),
+      );
 
     const shellSnapshotReadError = (cause: unknown) =>
       new ProjectionStoreReadError({ threadId: ThreadId.make("thread:shell"), cause });
@@ -14556,7 +14648,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id = fork.sourceId;
           }
         }
-        shells.push(shellFromState({ state, visibleItemCount }));
+        const shell = shellFromState({ state, visibleItemCount });
+        shells.push(
+          row.cold_shell_json === null
+            ? shell
+            : yield* withColdShellSummary(shell, row.cold_shell_json),
+        );
       }
       return shells;
     });
@@ -14966,6 +15063,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError(shellSnapshotReadError),
     );
 
+    const getActiveThreadIds = Effect.fn("ProjectionStore.getActiveThreadIds")(function* (
+      threadIds: ReadonlyArray<ThreadId>,
+    ) {
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const rows = yield* sql<{ readonly thread_id: string }>`
+          SELECT thread_id FROM orchestration_v2_projection_threads
+          WHERE thread_id IN ${sql.in(threadIds)} AND deleted_at IS NULL AND archived_at IS NULL
+        `;
+          const sequence = yield* sql<{ readonly sequence: number | null }>`
+          SELECT MAX(sequence) AS sequence
+          FROM orchestration_events INDEXED BY idx_orchestration_events_application_high_water
+          WHERE aggregate_kind = 'project'
+            OR (application_event_version = 2 AND aggregate_kind = 'thread')
+        `;
+          return {
+            snapshotSequence: sequence[0]?.sequence ?? 0,
+            threadIds: rows.map((row) => ThreadId.make(row.thread_id)),
+          };
+        }),
+      );
+    }, Effect.mapError(shellSnapshotReadError));
+
     const listActiveSubagentThreadIds = Effect.fn("ProjectionStore.listActiveSubagentThreadIds")(
       function* () {
         // A shell resume can have thousands of children. Send one string from the SQLite
@@ -15197,7 +15317,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       (
         SELECT executed.status FROM orchestration_v2_projection_runs executed
         WHERE executed.run_id = ${lastExecutedShellRunId}
-      ) AS last_executed_status`;
+      ) AS last_executed_status,
+      (
+        SELECT json_extract(shell_json, '$.status') FROM thread_archive_manifests
+        WHERE thread_id = t.thread_id AND ${sql.literal(COLD_MANIFEST_SQL)}
+      ) AS cold_status`;
 
     const listActiveThreads = Effect.fn("ProjectionStore.listActiveThreads")(function* (
       projectId?: ProjectId,
@@ -15231,6 +15355,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly may_be_live?: number;
         readonly presented_status?: string | null;
         readonly last_executed_status?: string | null;
+        readonly cold_status?: OrchestrationV2ShellThreadStatus | null;
       }>`
         SELECT
           t.thread_id,
@@ -15260,7 +15385,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? sql``
               : sql`AND (
                   may_be_live
-                  OR COALESCE(presented_status, 'idle') IN (SELECT value FROM json_each(${encodeIdList(statuses)}))
+                  OR COALESCE(cold_status, presented_status, 'idle') IN (SELECT value FROM json_each(${encodeIdList(statuses)}))
                   OR (last_executed_status = 'failed' AND presented_status IS NOT 'failed')
                 )`
           }
@@ -15290,7 +15415,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ...(row.may_be_live !== 0 ||
         (row.last_executed_status === "failed" && row.presented_status !== "failed")
           ? {}
-          : { knownStatus: shellStatusFromStoredRunStatus(row.presented_status ?? null) }),
+          : {
+              knownStatus:
+                row.cold_status ?? shellStatusFromStoredRunStatus(row.presented_status ?? null),
+            }),
       }));
     }, Effect.mapError(shellSnapshotReadError));
 
@@ -15519,6 +15647,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
       listActiveThreadPage: readOnReader(listActiveThreadPage),
+      getActiveThreadIds: readOnReader(getActiveThreadIds),
       readShellSnapshot: readOnReader(readShellSnapshot),
       listOlderSettledThreads: readOnReader(listOlderSettledThreads),
       getThreadShell: readOnReader(getThreadShell),
@@ -15572,6 +15701,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       listIdleAppOwnedChildThreadIds: readOnReader(listIdleAppOwnedChildThreadIds),
+      // Cold storage calls this inside its write transaction.
+      isIdleForStop,
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),

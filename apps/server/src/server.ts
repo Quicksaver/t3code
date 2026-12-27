@@ -274,6 +274,8 @@ import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
+import * as EffectOutbox from "./orchestration-v2/EffectOutbox.ts";
+import * as ThreadColdStorage from "./orchestration-v2/ThreadColdStorage.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
@@ -366,6 +368,19 @@ const layerBackground = BackgroundPolicy.layer.pipe(
   Layer.provideMerge(layerServerSettings),
 );
 
+// Merged into the runtime so asset routes restore cold attachments, and provided to the services
+// below it that read across all threads. Memoized by reference, so all share one instance.
+const layerThreadColdStorage = ThreadColdStorage.layerWithReconcile.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ThreadCommandExecutor.layer,
+      EffectOutbox.layer,
+      ProjectionStoreV2.layer,
+      layerProviderEventLoggers,
+    ),
+  ),
+);
+
 const layerUsage = UsageService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -376,6 +391,8 @@ const layerUsage = UsageService.layer.pipe(
     ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
   ),
   Layer.provide(layerServerSettings),
+  // Below the usage readers so they get it too. Without it they see no cold rows, and no type error.
+  Layer.provide(layerThreadColdStorage),
 );
 
 const layerResourceDiagnostics = Layer.mergeAll(
@@ -727,6 +744,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
+  Layer.provideMerge(layerThreadColdStorage),
   Layer.provide(
     RunFinalizationService.layerObserver.pipe(
       Layer.provide(ProjectionStoreV2.layer),
@@ -825,7 +843,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
   ),
   DatabaseStorage.layer.pipe(
-    Layer.provide(ProjectionMaintenance.layer),
+    Layer.provide(ProjectionMaintenance.layerWithColdStorage),
     Layer.provide(layerServerRestart),
   ),
   layerThreadPullRequestWorker,
@@ -905,7 +923,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ProjectStore.layer,
       ThreadSearch.layer,
       PendingSettleScripts.layer,
-      WrappedService.layer,
+      WrappedService.layer.pipe(Layer.provide(layerThreadColdStorage)),
     ),
   ),
   Layer.provideMerge(SecretCheck.layer),

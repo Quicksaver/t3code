@@ -44,6 +44,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ATOMIC_WRITE_TEMP_PREFIX, writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
+import * as ThreadColdStorage from "../orchestration-v2/ThreadColdStorage.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
@@ -125,6 +126,12 @@ const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
 const scanReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "scan" ? [{ driver, reader: driver.usage }] : [],
 );
+
+interface T3SessionRow {
+  readonly sessionId: string;
+  /** Null when the attempt names no stored provider thread. */
+  readonly driver: string | null;
+}
 
 const readersByDriver = new Map<string, (typeof transcriptReaders)[number]["reader"]>(
   transcriptReaders.map(({ driver, reader }) => [driver.driverKind, reader]),
@@ -362,13 +369,15 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const sql = yield* SqlClient.SqlClient;
+  const coldStorage = yield* ThreadColdStorage.ThreadColdStorage;
   const httpClient = yield* HttpClient.HttpClient;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
 
-  // Without them usage still adds up, only not how much of it T3 Code ran. An imported session ran
-  // elsewhere until T3 Code resumes it, and then a run attempt names it.
-  const readT3Sessions = sql<{ readonly sessionId: string; readonly driver: string | null }>`
+  // Without them tokens still add up, but the scan cannot tell how much of them T3 Code ran and
+  // looks up no missing speed tiers. An imported session ran elsewhere until T3 Code resumes it,
+  // and then a run attempt names it.
+  const readThreadSessions = sql<T3SessionRow>`
     SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS "sessionId", driver
     FROM orchestration_v2_projection_provider_threads
     WHERE json_extract(payload_json, '$.nativeThreadRef.nativeId') IS NOT NULL
@@ -380,16 +389,29 @@ export const make = Effect.gen(function* () {
     WHERE json_extract(payload_json, '$.nativeConversationHeadRef.nativeId') IS NOT NULL
       AND COALESCE(thread_id, '') NOT LIKE 'import:%'
       AND COALESCE(thread_id, '') NOT LIKE 'thread:import:%'
-    UNION
-    -- A thread that moved on to a new session only names the last one. Its attempts keep the rest.
-    SELECT json_extract(attempt.payload_json, '$.nativeThreadId'), provider_thread.driver
-    FROM orchestration_v2_projection_run_attempts AS attempt
-    LEFT JOIN orchestration_v2_projection_provider_threads AS provider_thread
-      ON provider_thread.provider_thread_id = attempt.provider_thread_id
-    WHERE json_extract(attempt.payload_json, '$.nativeThreadId') IS NOT NULL
-  `.pipe(
-    readOnly,
-    Effect.map((rows) => {
+  `;
+  // A thread that moved on to a new session only names the last one. Its attempts keep the rest.
+  const readAttemptSessions = (cold?: ThreadColdStorage.ColdRows) =>
+    sql<T3SessionRow>`
+      ${cold?.shadow ?? sql``}
+      SELECT DISTINCT
+        json_extract(attempt.payload_json, '$.nativeThreadId') AS "sessionId",
+        provider_thread.driver
+      FROM orchestration_v2_projection_run_attempts AS attempt
+      LEFT JOIN orchestration_v2_projection_provider_threads AS provider_thread
+        ON provider_thread.provider_thread_id = attempt.provider_thread_id
+      WHERE json_extract(attempt.payload_json, '$.nativeThreadId') IS NOT NULL
+    `.pipe(readOnly);
+  const readT3Sessions = Effect.all([
+    readThreadSessions.pipe(readOnly),
+    readAttemptSessions(),
+    coldStorage.readCold(["orchestration_v2_projection_run_attempts"], readAttemptSessions),
+  ]).pipe(
+    Effect.map(([threads, attempts, cold]) => [threads, attempts, ...cold].flat()),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not read which sessions T3 Code ran", cause).pipe(Effect.as([])),
+    ),
+    Effect.map((rows: ReadonlyArray<T3SessionRow>) => {
       const t3Sessions = new Set<string>();
       const t3ProviderSessions = new Map<UsageProviderKind, Set<string>>();
       for (const { sessionId, driver } of rows) {
@@ -403,9 +425,6 @@ export const make = Effect.gen(function* () {
       }
       return { t3Sessions, t3ProviderSessions };
     }),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Could not read which sessions T3 Code ran", cause).pipe(Effect.as({})),
-    ),
     Effect.withSpan("UsageService.readT3Sessions"),
   );
   const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
@@ -2318,6 +2337,8 @@ export const make = Effect.gen(function* () {
             if (
               record.provider === reader.provider &&
               record.unresolvedServiceTierTurnId !== undefined &&
+              // Tiers come from T3's own records, so other sessions would only cost a cold read.
+              t3SessionOptions.t3Sessions.has(record.sessionId) &&
               record.timestampMs >= windowStartMs &&
               record.timestampMs < windowEndMs
             ) {

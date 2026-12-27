@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ThreadColdStorage from "../orchestration-v2/ThreadColdStorage.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { modelIdCandidates } from "../telemetry/ProviderDimensions.ts";
@@ -76,10 +77,12 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const usage = yield* UsageService.UsageService;
+  const coldStorage = yield* ThreadColdStorage.ThreadColdStorage;
 
   // Threads from before runs were stored have none. Their model is the last one the thread used.
   // Omit ORDER BY here: buildWrappedReport sorts prompts by sentAt, avoiding a SQLite temp B-tree.
-  const readPrompts = sql<PromptRow>`
+  const readPrompts = (cold?: ThreadColdStorage.ColdRows) => sql<PromptRow>`
+    ${cold?.shadow ?? sql``}
     SELECT
       message.message_id AS "messageId",
       message.thread_id AS "threadId",
@@ -116,7 +119,8 @@ const make = Effect.gen(function* () {
 
   // Single pass over provider turns for both concurrency/away spans and full-year API-value spend.
   // Joining threads with deleted_at IS NULL is far faster than a NOT IN subquery on large DBs.
-  const readTurnsAndSpend = sql<TurnAndSpendRow>`
+  const readTurnsAndSpend = (cold?: ThreadColdStorage.ColdRows) => sql<TurnAndSpendRow>`
+    ${cold?.shadow ?? sql``}
     SELECT
       turn.thread_id AS "threadId",
       turn.started_at AS "startedAt",
@@ -143,7 +147,8 @@ const make = Effect.gen(function* () {
       AND turn.completed_at < ${WRAPPED_UNTIL}
   `;
 
-  const readTasks = sql<TaskRow>`
+  const readTasks = (cold?: ThreadColdStorage.ColdRows) => sql<TaskRow>`
+    ${cold?.shadow ?? sql``}
     SELECT
       task.thread_id AS "threadId",
       task.completed_at AS "endedAt",
@@ -156,7 +161,31 @@ const make = Effect.gen(function* () {
     WHERE task.origin = 'app_owned'
       AND task.completed_at >= ${WRAPPED_FROM}
       AND task.completed_at < ${WRAPPED_UNTIL}
+      ${cold === undefined ? sql`` : sql`AND task.thread_id IN ${sql.in(cold.threadIds)}`}
   `;
+
+  // Archived conversations count too, and their rows live in cold storage.
+  const readRows = Effect.fn("WrappedService.readRows")(function* () {
+    const read = (cold?: ThreadColdStorage.ColdRows) =>
+      Effect.all([readPrompts(cold), readTurnsAndSpend(cold), readTasks(cold)]).pipe(readOnly);
+    const [prompts, turns, tasks] = yield* read();
+    const batches = yield* coldStorage.readCold(
+      [
+        "orchestration_v2_projection_messages",
+        "orchestration_v2_projection_runs",
+        "orchestration_v2_projection_provider_turns",
+      ],
+      (cold) => Effect.map(read(cold), (rows) => ({ threadIds: cold.threadIds, rows })),
+    );
+    // A task stays hot without its run, and a thread can move while this reads.
+    const coldThreads = new Set(batches.flatMap(({ threadIds }) => threadIds));
+    const isHot = ({ threadId }: { readonly threadId: string }) => !coldThreads.has(threadId);
+    return {
+      promptRows: [...prompts.filter(isHot), ...batches.flatMap(({ rows }) => rows[0])],
+      turnRows: [...turns.filter(isHot), ...batches.flatMap(({ rows }) => rows[1])],
+      taskRows: [...tasks.filter(isHot), ...batches.flatMap(({ rows }) => rows[2])],
+    };
+  });
 
   let cached: {
     readonly key: string;
@@ -172,11 +201,9 @@ const make = Effect.gen(function* () {
     aliases: ReadonlyMap<string, string>,
   ) {
     const resolveModel = makeModelResolver(aliases, yield* providers.getProviders);
-    const [promptRows, settledRows, turnRows, taskRows, rateTable] = yield* Effect.all([
-      readPrompts.pipe(readOnly, Effect.mapError(readFailed)),
+    const [{ promptRows, turnRows, taskRows }, settledRows, rateTable] = yield* Effect.all([
+      readRows().pipe(Effect.mapError(readFailed)),
       readSettledThreads.pipe(readOnly, Effect.mapError(readFailed)),
-      readTurnsAndSpend.pipe(readOnly, Effect.mapError(readFailed)),
-      readTasks.pipe(readOnly, Effect.mapError(readFailed)),
       usage.readRates.pipe(Effect.catchCause(() => Effect.succeed<RateTable | null>(null))),
     ]);
 

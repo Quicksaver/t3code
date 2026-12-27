@@ -43,6 +43,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
+  liveShellEnvironmentIdsAtom,
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
@@ -216,6 +217,10 @@ export function useAllEnvironmentProjectSnapshotsReady(): boolean {
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */
 export function useDelegatedUnderParent(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
+}
+
+export function useLiveEnvironmentIds(): ReadonlySet<EnvironmentId> {
+  return useAtomValue(liveShellEnvironmentIdsAtom);
 }
 
 export function useProject(ref: ScopedProjectRef | null): EnvironmentProject | null {

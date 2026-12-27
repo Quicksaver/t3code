@@ -37,7 +37,8 @@ vi.mock("node:worker_threads", async (importOriginal) => {
       const data = args[1]?.workerData;
       if (data?.frames !== undefined) {
         data.frames = checkpointWorkerOverrides.frames ?? data.frames;
-        data.maxAgeMs = checkpointWorkerOverrides.maxAgeMs ?? 25;
+        data.maxAgeMs =
+          checkpointWorkerOverrides.maxAgeMs ?? (data.additionalPaths?.length ? 60_000 : 25);
       }
       super(
         ...((silentWorkers.on
@@ -617,12 +618,20 @@ it.effect("writes again after the writer stops, with the caller's pragmas intact
         .batch([sql`PRAGMA cache_size = -1234`, sql`SELECT * FROM missing`])
         .pipe(Effect.flip);
       yield* sql`CREATE TABLE after_stop(name TEXT NOT NULL)`;
+      const archive = `${filename}-it's-archive`.replaceAll("'", "''");
+      yield* sql.unsafe(`ATTACH DATABASE '${archive}' AS archive`);
+      yield* sql`PRAGMA archive.journal_size_limit = 4321`;
+      yield* sql`CREATE TABLE archive.kept(name TEXT NOT NULL)`;
       yield* Effect.promise(() => worker.terminate());
 
       yield* sql`INSERT INTO after_stop VALUES ('saved')`;
       assert.deepEqual(yield* sql`SELECT name FROM after_stop`, [{ name: "saved" }]);
       assert.deepEqual(yield* sql`PRAGMA foreign_keys`, [{ foreign_keys: 0 }]);
       assert.deepEqual(yield* sql`PRAGMA cache_size`, [{ cache_size: -1234 }]);
+      assert.deepEqual(yield* sql`SELECT name FROM archive.kept`, []);
+      assert.deepEqual(yield* sql`PRAGMA archive.journal_size_limit`, [
+        { journal_size_limit: 4321 },
+      ]);
 
       // A transaction must not carry on outside itself on the replacement.
       const error = yield* sql
@@ -1013,4 +1022,137 @@ it.effect("fails with the statement error when SQLite already rolled the transac
     assert.isTrue(Exit.hasFails(exit), String(exit));
     assert.isFalse(Exit.hasDies(exit), String(exit));
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
+);
+
+const withCheckpointClient = <A, E>(
+  use: (
+    sql: SqlClient.SqlClient,
+    filename: string,
+  ) => Effect.Effect<A, E, SqlClient.SqlClient | FileSystem.FileSystem | Path.Path>,
+  additionalFilenames: ReadonlyArray<string> = [],
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-checkpoint-" });
+    const filename = path.join(directory, "state.sqlite");
+    return yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA journal_mode = WAL`;
+      return yield* use(sql, filename);
+    }).pipe(
+      Effect.provide(
+        SqliteClient.layer({
+          filename,
+          writerWorker: true,
+          checkpointAdditionalPaths: additionalFilenames.map((name) => path.join(directory, name)),
+        }),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+const checkpointWorkerReply = (worker: NodeWorkerThreads.Worker) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const onError = (error: Error) => {
+          worker.off("message", onReply);
+          reject(error);
+        };
+        const onReply = (reply: unknown) => {
+          if (reply !== "barrier") return;
+          worker.off("message", onReply);
+          worker.off("error", onError);
+          resolve();
+        };
+        worker.on("message", onReply);
+        worker.once("error", onError);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
+        worker.postMessage("barrier");
+      }),
+  );
+
+it.effect("checkpoints an attached archive while the main database is idle", () =>
+  withCheckpointClient(
+    (sql, filename) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const archive = path.join(path.dirname(filename), "archive.sqlite");
+        const worker = checkpointWorkers.at(-1)!;
+        yield* checkpointWorkerReply(worker);
+        assert.isFalse(yield* fs.exists(archive));
+        yield* sql`CREATE TABLE main_probe(value TEXT)`;
+        yield* sql`INSERT INTO main_probe VALUES ('kept')`;
+        yield* checkpointWorkerReply(worker);
+        const mainWal = yield* sql<{ readonly log: number; readonly checkpointed: number }>`
+          PRAGMA main.wal_checkpoint(NOOP)
+        `;
+        assert.isBelow(mainWal[0]!.checkpointed, mainWal[0]!.log);
+        yield* sql.unsafe("ATTACH DATABASE ? AS cold_archive", [archive]);
+        yield* sql`PRAGMA cold_archive.journal_mode = WAL`;
+        const limit = 1024 * 1024;
+        yield* sql.unsafe(`PRAGMA cold_archive.journal_size_limit = ${limit}`);
+        yield* sql`CREATE TABLE cold_archive.pages(payload BLOB)`;
+        yield* sql`
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4200)
+          INSERT INTO cold_archive.pages(payload) SELECT randomblob(4000) FROM n
+        `;
+        yield* checkpointWorkerReply(worker);
+        const wal = yield* sql<{
+          readonly log: number;
+          readonly checkpointed: number;
+        }>`PRAGMA cold_archive.wal_checkpoint(NOOP)`;
+        assert.isAbove(wal[0]!.log, 4000);
+        assert.equal(wal[0]!.checkpointed, wal[0]!.log);
+        yield* sql`INSERT INTO cold_archive.pages(payload) VALUES (x'00')`;
+        assert.isAtMost(Number((yield* fs.stat(`${archive}-wal`)).size), limit);
+        const rows = yield* sql<{
+          readonly count: number;
+        }>`SELECT count(*) AS count FROM cold_archive.pages`;
+        assert.equal(rows[0]?.count, 4201);
+      }),
+    ["archive.sqlite"],
+  ),
+);
+
+it.effect("keeps checkpointing after a transient archive schema lock", () =>
+  withCheckpointClient(
+    (sql, filename) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const archive = path.join(path.dirname(filename), "archive.sqlite");
+        const worker = checkpointWorkers.at(-1)!;
+        yield* checkpointWorkerReply(worker);
+        yield* Effect.gen(function* () {
+          const lock = yield* Effect.acquireRelease(
+            Effect.sync(() => new NodeSqlite.DatabaseSync(archive)),
+            (db) => Effect.sync(() => db.close()),
+          );
+          lock.exec("BEGIN EXCLUSIVE");
+          yield* checkpointWorkerReply(worker);
+          lock.exec("ROLLBACK");
+        }).pipe(Effect.scoped);
+        yield* fs.remove(archive);
+        const backstop = yield* sql<{ readonly wal_autocheckpoint: number }>`
+          PRAGMA wal_autocheckpoint
+        `;
+        assert.equal(backstop[0]?.wal_autocheckpoint, 20_000);
+        yield* sql.unsafe("ATTACH DATABASE ? AS cold_archive", [archive]);
+        yield* sql`PRAGMA cold_archive.journal_mode = WAL`;
+        yield* sql`CREATE TABLE cold_archive.pages(payload BLOB)`;
+        yield* sql`
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4200)
+          INSERT INTO cold_archive.pages(payload) SELECT randomblob(4000) FROM n
+        `;
+        yield* checkpointWorkerReply(worker);
+        const wal = yield* sql<{ readonly log: number; readonly checkpointed: number }>`
+          PRAGMA cold_archive.wal_checkpoint(NOOP)
+        `;
+        assert.isAbove(wal[0]!.log, 4000);
+        assert.equal(wal[0]!.checkpointed, wal[0]!.log);
+      }).pipe(Effect.scoped),
+    ["archive.sqlite"],
+  ),
 );

@@ -53,8 +53,9 @@ import { isUsedInBackground } from "../connection/backgroundUse.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { isLostTransportCause } from "../rpc/client.ts";
-import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import { makeTestRpcSession } from "../rpc/testUtils/rpcSession.ts";
 import { EnvironmentThreads } from "../state/environmentThreads.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "../state/threadState.ts";
 import {
@@ -145,8 +146,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
         };
       }),
   } as unknown as WsRpcProtocolClient;
-  const session: RpcSession.RpcSession = {
-    client,
+  const session = makeTestRpcSession(client, {
     initialConfig: Effect.succeed({
       environment: {
         capabilities: {
@@ -155,13 +155,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
         },
       },
     } as never),
-    subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
-    ready: Effect.void,
-    probe: Effect.void,
-    inboundFrames: Effect.succeed(0),
-    awaitingReply: Effect.succeed(false),
-    closed: Effect.never,
-  };
+  });
   return EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: TARGET,
     state: yield* SubscriptionRef.make(CONNECTED_STATE),

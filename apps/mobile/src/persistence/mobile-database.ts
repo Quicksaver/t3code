@@ -10,7 +10,8 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { decompressText } from "../native/textCompression";
 
 const DATABASE_NAME = "t3code-client.db";
-const DATABASE_SCHEMA_VERSION = 2;
+const ARCHIVED_THREAD_CACHE_EVICTION_VERSION = 3;
+const DATABASE_SCHEMA_VERSION = ARCHIVED_THREAD_CACHE_EVICTION_VERSION;
 
 export const ClientCacheKind = Schema.Literals([
   "shell",
@@ -85,6 +86,10 @@ export class MobileDatabase extends Context.Service<
       cacheKey: string,
     ) => Effect.Effect<Option.Option<string>, MobileDatabaseError>;
     readonly listCache: (
+      kind: ClientCacheKind,
+    ) => Effect.Effect<ReadonlyArray<string>, MobileDatabaseError>;
+    readonly listCacheKeys: (
+      environmentId: EnvironmentId,
       kind: ClientCacheKind,
     ) => Effect.Effect<ReadonlyArray<string>, MobileDatabaseError>;
     readonly saveCache: (
@@ -180,8 +185,11 @@ const makeLazy = Effect.gen(function* () {
                   updated_at INTEGER NOT NULL
                 );
               `);
+          if ((schema?.user_version ?? 0) < ARCHIVED_THREAD_CACHE_EVICTION_VERSION) {
+            await transaction.runAsync("DELETE FROM client_cache WHERE kind = ?", "thread");
+          }
+          await transaction.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
         });
-        await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
       }
       return { _tag: "Success", database };
     } catch (cause) {
@@ -242,6 +250,15 @@ const makeLazy = Effect.gen(function* () {
             kind,
           ),
         ).pipe(Effect.map((rows) => rows.map((row) => row.payload))),
+      ),
+      listCacheKeys: Effect.fn("MobileDatabase.listCacheKeys")((environmentId, kind) =>
+        withDatabase("list-cache", (database) =>
+          database.getAllAsync<{ readonly cache_key: string }>(
+            "SELECT cache_key FROM client_cache WHERE environment_id = ? AND kind = ?",
+            environmentId,
+            kind,
+          ),
+        ).pipe(Effect.map((rows) => rows.map((row) => row.cache_key))),
       ),
       saveCache: Effect.fn("MobileDatabase.saveCache")(
         (environmentId, kind, cacheKey, schemaVersion, payload) =>

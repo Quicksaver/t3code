@@ -70,6 +70,16 @@ import {
 } from "./orchestrationV2Projection.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { removedEnvironmentIds } from "./environmentStreams.ts";
+import {
+  cachedThreadGeneration,
+  cachedThreadSequenceEpoch,
+  evictCachedThread,
+  isCachedThreadEvicted,
+  persistCachedThread,
+  retainCachedThreadUnsafe,
+  retainLiveCachedThread,
+  reviveCachedThread,
+} from "./threadCache.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
@@ -206,7 +216,8 @@ function shouldPersistThread(
 ): boolean {
   // After the user loads older pages the in-memory timeline can grow large.
   // Keep those expanded projections out of the monolithic cache.
-  if (history.expanded) {
+  // Archived details are not cached: the server may move them to cold storage.
+  if (history.expanded || thread.thread.archivedAt !== null) {
     return false;
   }
   return !thread.runs.some(
@@ -250,6 +261,17 @@ export interface ThreadResumeCache {
   owner: object | undefined;
   /** The sequence its environment deleted the thread at; the reader open then saves nothing older. */
   deletedAt?: number | undefined;
+  invalidated?: boolean;
+  eviction?: {
+    readonly cache: Persistence.EnvironmentCacheStore["Service"];
+    readonly release: () => void;
+  };
+}
+
+interface PendingThreadPersistence {
+  readonly generation: number;
+  readonly epoch: number;
+  readonly snapshot: OrchestrationV2ThreadDetailSnapshot;
 }
 
 /**
@@ -302,16 +324,21 @@ function matchesThreadSnapshot(
   );
 }
 
+interface ReceivedItem<Item = OrchestrationV2ThreadStreamItem> {
+  readonly item: Item;
+  readonly epoch: number;
+}
+
 // Search ranks come from the shell. On a warm reopen, keep the newer cursor in memory
 // and let the next cold resume replay the opens from the saved transcript's own cursor.
 function onlyOpenStatsChanged(
   previous: EnvironmentThreadState,
-  items?: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
+  items?: ReadonlyArray<ReceivedItem>,
 ): boolean {
   if (items === undefined || Option.isNone(previous.data)) return false;
   const visitedAt = previous.data.value.thread.lastVisitedAt?.epochMilliseconds;
   return items.every(
-    (item) =>
+    ({ item }) =>
       item.kind === "synchronized" ||
       (item.kind === "event" &&
         item.event.type === "thread.visit-recorded" &&
@@ -378,6 +405,15 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
   const config = yield* Effect.option(session.value.initialConfig);
   // A server that does not page snapshots would answer with the whole thread.
   if (!Option.exists(config, (value) => value.threadSnapshotPagination === true)) return;
+  const { environmentId } = supervisor.target;
+  const { cache } = services;
+  // Retain the generation across the HTTP load and encoding, even with no reader.
+  yield* Effect.acquireRelease(
+    Effect.sync(() => retainCachedThreadUnsafe(cache, environmentId, threadId)),
+    (release) => Effect.sync(release),
+  );
+  const generation = cachedThreadGeneration(cache, environmentId, threadId);
+  const epoch = cachedThreadSequenceEpoch(cache, environmentId);
   const result = yield* services.snapshotLoader.load(
     prepared.value,
     threadId,
@@ -393,13 +429,17 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
     history,
     true,
   );
-  const saved = yield* services.cache.saveThreadIfNewer(
-    supervisor.target.environmentId,
+  const saved = yield* cache.saveThreadIfNewer(
+    environmentId,
     page,
-    unread,
+    () =>
+      unread() &&
+      !isCachedThreadEvicted(cache, environmentId, threadId) &&
+      cachedThreadGeneration(cache, environmentId, threadId) === generation &&
+      cachedThreadSequenceEpoch(cache, environmentId) === epoch,
   );
   return saved ? page : undefined;
-});
+}, Effect.scoped);
 
 export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make")(function* (
   threadId: ThreadIdType,
@@ -427,6 +467,21 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
   // Only a removal counts: an environment the registry never listed still saves its cache.
   const isEnvironmentRegistered = (yield* inRegistry) ? inRegistry : Effect.succeed(true);
+  yield* retainLiveCachedThread(cache, environmentId, threadId);
+  if (resumeCache && resumeCache.eviction?.cache !== cache) {
+    resumeCache.eviction?.release();
+    resumeCache.eviction = {
+      cache,
+      release: retainCachedThreadUnsafe(cache, environmentId, threadId, () => {
+        // Keep a body-free deletion tombstone so a failed disk removal cannot
+        // make a deleted thread reappear on the next visit.
+        if (resumeCache.snapshot?.state.status !== "deleted") resumeCache.snapshot = undefined;
+        // An evicted subscription must not republish its committed snapshot
+        // during an in-flight update or its persistence finalizer.
+        resumeCache.invalidated = true;
+      }),
+    };
+  }
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -435,9 +490,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ? undefined
       : candidate;
   const owner = {};
-  if (resumeCache) resumeCache.owner = owner;
+  if (resumeCache) {
+    resumeCache.owner = owner;
+    resumeCache.invalidated = isCachedThreadEvicted(cache, environmentId, threadId);
+  }
+  const loadGeneration = cachedThreadGeneration(cache, environmentId, threadId);
   const loaded =
-    retained === undefined
+    retained === undefined && !isCachedThreadEvicted(cache, environmentId, threadId)
       ? yield* cache.loadThread(environmentId, threadId).pipe(
           Effect.catch((error) =>
             Effect.logWarning("Could not load cached thread.").pipe(
@@ -451,11 +510,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           ),
         )
       : Option.none<OrchestrationV2ThreadDetailSnapshot>();
-  // Old bounded caches can omit a pending question's card; replay alone cannot restore it.
-  const cached = Option.filter(
-    loaded,
-    (snapshot) => !hasMissingPendingQuestionCard(snapshot.projection),
-  );
+  // Removal can fail, and a read can finish after archive (or archive/restore).
+  // The retained generation protects admission as well as later cache writes.
+  const cached =
+    !isCachedThreadEvicted(cache, environmentId, threadId) &&
+    cachedThreadGeneration(cache, environmentId, threadId) === loadGeneration
+      ? Option.filter(loaded, (snapshot) => !hasMissingPendingQuestionCard(snapshot.projection))
+      : Option.none<OrchestrationV2ThreadDetailSnapshot>();
   const cachedThread = Option.map(cached, (snapshot) =>
     restoreCachedProjectionVisibility(snapshot.projection),
   );
@@ -489,16 +550,42 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     persisted: retained?.persisted ?? Option.isSome(cached),
     acceptsBoundedSnapshots: canLoadHistory,
   };
-  if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
+  if (resumeCache?.owner === owner && !resumeCache.invalidated) resumeCache.snapshot = committed;
   const awaitingCompletion = yield* Ref.make(false);
   const applyLock = yield* Semaphore.make(1);
+  const currentCacheEpoch = () => cachedThreadSequenceEpoch(cache, environmentId);
+  const isCurrentCacheEpoch = (epoch: number | undefined) =>
+    epoch === undefined || epoch === currentCacheEpoch();
+  const resubscribes = yield* Queue.unbounded<void>();
+  // Settlement may have no replay event, so refresh cached active subagents on open.
+  const forceSnapshot = yield* Ref.make(
+    Option.exists(cachedThread, (thread) =>
+      thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
+    ),
+  );
+  let requestedCacheSnapshotEpoch: number | undefined;
+  // Finalizing this scope must use the lifecycle epoch of the committed detail.
+  let projectionCacheEpoch: number | undefined;
+  // Shell can reset after detail installs its snapshot. This check runs on every detail batch.
+  const requestCacheSnapshotLocked = Effect.fnUntraced(function* () {
+    const epoch = currentCacheEpoch();
+    if (
+      isCurrentCacheEpoch(projectionCacheEpoch) ||
+      requestedCacheSnapshotEpoch === epoch ||
+      (resumeCache !== undefined && resumeCache.owner !== owner) ||
+      (yield* SubscriptionRef.get(state)).status === "deleted"
+    ) {
+      return;
+    }
+    requestedCacheSnapshotEpoch = epoch;
+    yield* Ref.set(forceSnapshot, true);
+    yield* Queue.offer(resubscribes, undefined);
+  });
   // Save only completed data/cursor updates. A canceled scope must not cache
   // a cursor whose event has not reached the data yet.
   const announceRequests = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
   const resumedFromMemory = retained !== undefined;
-  const remember = Effect.fnUntraced(function* (
-    items?: ReadonlyArray<OrchestrationV2ThreadStreamItem>,
-  ) {
+  const remember = Effect.fnUntraced(function* (items?: ReadonlyArray<ReceivedItem>) {
     const current = yield* SubscriptionRef.get(state);
     const sequence = yield* SubscriptionRef.get(lastSequence);
     // Only a synchronized projection from the scope that owns the thread is
@@ -519,25 +606,42 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         (matchesThreadSnapshot(committed, projection, sequence, current.history) ||
           (resumedFromMemory && onlyOpenStatsChanged(committed.state, items))),
     };
-    if (resumeCache?.owner === owner) {
+    if (
+      resumeCache?.owner === owner &&
+      !resumeCache.invalidated &&
+      isCurrentCacheEpoch(projectionCacheEpoch)
+    ) {
       resumeCache.snapshot = (yield* isEnvironmentRegistered) ? committed : undefined;
     }
   });
-  const persistence = yield* Queue.sliding<OrchestrationV2ThreadDetailSnapshot>(1);
+  const persistence = yield* Queue.sliding<PendingThreadPersistence>(1);
+  const pendingPersistence = (
+    snapshot: OrchestrationV2ThreadDetailSnapshot,
+  ): PendingThreadPersistence => ({
+    generation: cachedThreadGeneration(cache, environmentId, threadId),
+    epoch: projectionCacheEpoch ?? currentCacheEpoch(),
+    snapshot,
+  });
   let queuedSnapshot = Option.getOrUndefined(cached);
   let savedSnapshot = queuedSnapshot;
+  let queuedPersistence: PendingThreadPersistence | undefined;
   const queuePersist = (snapshot: OrchestrationV2ThreadDetailSnapshot) =>
     Effect.suspend(() => {
+      if (!isCurrentCacheEpoch(projectionCacheEpoch)) return Effect.void;
       queuedSnapshot = snapshot;
-      return Queue.offer(persistence, snapshot);
+      queuedPersistence = pendingPersistence(snapshot);
+      return Queue.offer(persistence, queuedPersistence);
     });
 
   const persist = Effect.fn("EnvironmentThreadState.persist")(function* (
-    snapshot: OrchestrationV2ThreadDetailSnapshot,
+    pending: PendingThreadPersistence,
   ) {
-    if (resumeCache !== undefined && resumeCache.owner !== owner) return;
+    if (resumeCache !== undefined && (resumeCache.owner !== owner || resumeCache.invalidated))
+      return;
+    // A deletion can arrive while an older snapshot waits in the persistence queue.
     if (!(yield* isEnvironmentRegistered)) return;
     if (committed.state.status === "deleted") return;
+    const snapshot = pending.snapshot;
     if (snapshot.snapshotSequence < (resumeCache?.deletedAt ?? 0)) return;
     if (
       committed.persisted &&
@@ -549,37 +653,29 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       )
     )
       return;
-    yield* cache.saveThread(environmentId, snapshot).pipe(
-      Effect.tap(() =>
-        isEnvironmentRegistered.pipe(
-          Effect.map((registered) => {
-            savedSnapshot = snapshot;
-            if (
-              !matchesThreadSnapshot(
-                committed,
-                snapshot.projection,
-                snapshot.snapshotSequence,
-                historyMetaFromSnapshot(snapshot),
-              )
-            )
-              return;
-            committed = { ...committed, persisted: true };
-            if (resumeCache?.owner === owner) {
-              resumeCache.snapshot = registered ? committed : undefined;
-            }
-          }),
-        ),
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not persist the thread cache.").pipe(
-          Effect.annotateLogs({
-            environmentId,
-            threadId,
-            ...safeErrorLogAttributes(error),
-          }),
-        ),
-      ),
+    const saved = yield* persistCachedThread(
+      cache,
+      environmentId,
+      snapshot,
+      pending.generation,
+      () => isCurrentCacheEpoch(pending.epoch),
     );
+    if (saved) savedSnapshot = snapshot;
+    if (
+      saved &&
+      isCurrentCacheEpoch(pending.epoch) &&
+      matchesThreadSnapshot(
+        committed,
+        snapshot.projection,
+        snapshot.snapshotSequence,
+        historyMetaFromSnapshot(snapshot),
+      )
+    ) {
+      committed = { ...committed, persisted: true };
+      if (resumeCache?.owner === owner && !resumeCache.invalidated)
+        resumeCache.snapshot = (yield* isEnvironmentRegistered) ? committed : undefined;
+    }
+    return saved;
   });
 
   yield* Effect.addFinalizer(() =>
@@ -594,18 +690,20 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         onSome: (projection) =>
           !current.history.expanded
             ? persist(
-                snapshotToPersist(
-                  snapshotSequence,
-                  eventLogId,
-                  projection,
-                  current.history,
-                  committed.acceptsBoundedSnapshots === true,
+                pendingPersistence(
+                  snapshotToPersist(
+                    snapshotSequence,
+                    eventLogId,
+                    projection,
+                    current.history,
+                    committed.acceptsBoundedSnapshots === true,
+                  ),
                 ),
               )
             : // The consumer may still be waiting out its delay; an expanded thread queues
               // only cache repairs, which must survive leaving the thread.
-              queuedSnapshot !== undefined && queuedSnapshot !== savedSnapshot
-              ? persist(queuedSnapshot)
+              queuedPersistence !== undefined && queuedSnapshot !== savedSnapshot
+              ? persist(queuedPersistence)
               : Effect.void,
       });
     }),
@@ -613,7 +711,63 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
   // Each save rewrites the whole snapshot (often an IndexedDB blob file), and
   // closing the thread saves the latest state anyway, so this only bounds crash staleness.
-  yield* runCachePersistence(persistence, persist, "2 minutes").pipe(Effect.forkScoped);
+  yield* runCachePersistence(
+    persistence,
+    Effect.fn("EnvironmentThreadState.persistQueued")(function* (pending) {
+      const saved = yield* persist(pending);
+      if (saved === false && !isCurrentCacheEpoch(pending.epoch)) {
+        yield* applyLock.withPermits(1)(requestCacheSnapshotLocked());
+      }
+    }),
+    "2 minutes",
+  ).pipe(Effect.forkScoped);
+
+  // Archive evictions pass their sequence so a later active shell update can
+  // revive them; deletions pass none and stay evicted. An archive is skipped
+  // when a sequence reset happened since `epoch` was captured with it.
+  const removeCachedThread = Effect.fn("EnvironmentThreadState.removeCachedThread")(function* (
+    archiveSequence?: number,
+    epoch = currentCacheEpoch(),
+  ) {
+    yield* evictCachedThread(
+      cache,
+      environmentId,
+      threadId,
+      () =>
+        (resumeCache === undefined || resumeCache.owner === owner) &&
+        (archiveSequence === undefined || isCurrentCacheEpoch(epoch)),
+      archiveSequence,
+    );
+  });
+
+  const reviveOwnedCachedThread = Effect.fn("EnvironmentThreadState.reviveOwnedCachedThread")(
+    function* (epoch: number) {
+      const isCurrent = () =>
+        (resumeCache === undefined || resumeCache.owner === owner) && isCurrentCacheEpoch(epoch);
+      const revived = yield* reviveCachedThread(cache, environmentId, threadId, isCurrent);
+      if (
+        revived &&
+        resumeCache?.owner === owner &&
+        isCurrentCacheEpoch(epoch) &&
+        !isCachedThreadEvicted(cache, environmentId, threadId)
+      ) {
+        resumeCache.invalidated = false;
+      }
+    },
+  );
+
+  // Authoritative snapshots decide whether this detail may be cached at all.
+  const reconcileCachedThread = Effect.fn("EnvironmentThreadState.reconcileCachedThread")(
+    function* (
+      projection: OrchestrationV2ThreadProjection,
+      sequence: number,
+      epoch = currentCacheEpoch(),
+    ) {
+      if (projection.thread.archivedAt !== null) yield* removeCachedThread(sequence, epoch);
+      else yield* reviveOwnedCachedThread(epoch);
+      projectionCacheEpoch = epoch;
+    },
+  );
 
   const setConnecting = SubscriptionRef.update(state, (current) =>
     current.status === "deleted" || Option.isSome(current.error)
@@ -737,18 +891,11 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       };
     });
     yield* remember();
-    if (resumeCache !== undefined && resumeCache.owner !== owner) return;
-    yield* cache.removeThread(environmentId, threadId).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not remove the cached thread.").pipe(
-          Effect.annotateLogs({
-            environmentId,
-            threadId,
-            ...safeErrorLogAttributes(error),
-          }),
-        ),
-      ),
-    );
+    // A shell eviction may precede this detail event. Its invalidation blocks
+    // bodies, but the current owner's terminal, body-free state is safe to keep.
+    yield* removeCachedThread();
+    if (resumeCache?.owner === owner)
+      resumeCache.snapshot = (yield* isEnvironmentRegistered) ? committed : undefined;
   });
 
   type EventItem = Extract<OrchestrationV2ThreadStreamItem, { kind: "event" }>;
@@ -758,7 +905,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   >;
   // Per-batch streaming spans add trace volume without a useful timing boundary.
   const applyEventsLocked = Effect.fnUntraced(function* (
-    items: ReadonlyArray<SequencedItem>,
+    items: ReadonlyArray<ReceivedItem<SequencedItem>>,
     // Replayed catch-up events may predate a backward host clock correction.
     live: boolean,
     completeCatchUp = false,
@@ -766,10 +913,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     const appliedSequence = yield* SubscriptionRef.get(lastSequence);
     let seenSequence = appliedSequence;
     const fresh: SequencedItem[] = [];
-    for (const item of items) {
+    const cacheLifecycle: ReceivedItem<EventItem>[] = [];
+    for (const { item, epoch } of items) {
       if (item.sequence <= seenSequence) continue;
       seenSequence = item.sequence;
       fresh.push(item);
+      if (
+        item.kind === "event" &&
+        (item.event.type === "thread.archived" || item.event.type === "thread.unarchived")
+      )
+        cacheLifecycle.push({ item, epoch });
       if (item.kind === "unknown-event") {
         yield* Effect.logDebug("Skipped a thread event type this client does not know.").pipe(
           Effect.annotateLogs({
@@ -930,158 +1083,181 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return out ?? fresh;
     })();
 
-    const result = yield* SubscriptionRef.modify(
-      state,
-      (initial): readonly [BatchApplyResult, EnvironmentThreadState] => {
-        let current = initial;
-        let committedSequence = appliedSequence;
-        let applied = false;
-        let deleted = false;
-        let mismatch: OrchestrationV2ThreadTextDelta | null = null;
-        const trackTransitive = coalescedFresh.length > 1;
-        const initialProjection =
-          trackTransitive && Option.isSome(initial.data) ? initial.data.value : null;
-        let msgReplacement: number | null | undefined = undefined;
-        let itemReplacement: number | null | undefined = undefined;
-        let visibleReplacement: number | null | undefined = undefined;
-        const trackReplacements = (
-          prev: OrchestrationV2ThreadProjection | null,
-          next: OrchestrationV2ThreadProjection | null,
-        ) => {
-          if (initialProjection === null || prev === null || next === null) {
-            msgReplacement = null;
-            itemReplacement = null;
-            visibleReplacement = null;
-            return;
-          }
-          if (msgReplacement !== null && prev.messages !== next.messages) {
-            const idx = getProjectionArrayReplacementIndex(prev.messages, next.messages);
-            msgReplacement =
-              idx !== undefined && (msgReplacement === undefined || msgReplacement === idx)
-                ? idx
-                : null;
-          }
-          if (itemReplacement !== null && prev.turnItems !== next.turnItems) {
-            const idx = getProjectionArrayReplacementIndex(prev.turnItems, next.turnItems);
-            itemReplacement =
-              idx !== undefined && (itemReplacement === undefined || itemReplacement === idx)
-                ? idx
-                : null;
-          }
-          if (visibleReplacement !== null && prev.visibleTurnItems !== next.visibleTurnItems) {
-            const idx = getProjectionArrayReplacementIndex(
-              prev.visibleTurnItems,
-              next.visibleTurnItems,
-            );
-            visibleReplacement =
-              idx !== undefined && (visibleReplacement === undefined || visibleReplacement === idx)
-                ? idx
-                : null;
-          }
-        };
-        for (const item of coalescedFresh) {
-          if (item.kind === "unknown-event") {
+    const reduceBatch = (
+      initial: EnvironmentThreadState,
+    ): readonly [BatchApplyResult, EnvironmentThreadState] => {
+      let current = initial;
+      let committedSequence = appliedSequence;
+      let applied = false;
+      let deleted = false;
+      let mismatch: OrchestrationV2ThreadTextDelta | null = null;
+      const trackTransitive = coalescedFresh.length > 1;
+      const initialProjection =
+        trackTransitive && Option.isSome(initial.data) ? initial.data.value : null;
+      let msgReplacement: number | null | undefined = undefined;
+      let itemReplacement: number | null | undefined = undefined;
+      let visibleReplacement: number | null | undefined = undefined;
+      const trackReplacements = (
+        prev: OrchestrationV2ThreadProjection | null,
+        next: OrchestrationV2ThreadProjection | null,
+      ) => {
+        if (initialProjection === null || prev === null || next === null) {
+          msgReplacement = null;
+          itemReplacement = null;
+          visibleReplacement = null;
+          return;
+        }
+        if (msgReplacement !== null && prev.messages !== next.messages) {
+          const idx = getProjectionArrayReplacementIndex(prev.messages, next.messages);
+          msgReplacement =
+            idx !== undefined && (msgReplacement === undefined || msgReplacement === idx)
+              ? idx
+              : null;
+        }
+        if (itemReplacement !== null && prev.turnItems !== next.turnItems) {
+          const idx = getProjectionArrayReplacementIndex(prev.turnItems, next.turnItems);
+          itemReplacement =
+            idx !== undefined && (itemReplacement === undefined || itemReplacement === idx)
+              ? idx
+              : null;
+        }
+        if (visibleReplacement !== null && prev.visibleTurnItems !== next.visibleTurnItems) {
+          const idx = getProjectionArrayReplacementIndex(
+            prev.visibleTurnItems,
+            next.visibleTurnItems,
+          );
+          visibleReplacement =
+            idx !== undefined && (visibleReplacement === undefined || visibleReplacement === idx)
+              ? idx
+              : null;
+        }
+      };
+      for (const item of coalescedFresh) {
+        if (item.kind === "unknown-event") {
+          committedSequence = item.sequence;
+          continue;
+        }
+        if (item.kind === "text-delta") {
+          if (current.status === "deleted") {
             committedSequence = item.sequence;
-            continue;
-          }
-          if (item.kind === "text-delta") {
-            if (current.status === "deleted") {
-              committedSequence = item.sequence;
-              continue;
-            }
-            const prevProj =
-              initialProjection !== null && Option.isSome(current.data) ? current.data.value : null;
-            const [ok, next] = applyTextDelta(current, item);
-            if (!ok) {
-              mismatch = item;
-              break;
-            }
-            if (initialProjection !== null) {
-              trackReplacements(prevProj, Option.isSome(next.data) ? next.data.value : null);
-            }
-            current = next;
-            committedSequence = item.sequence;
-            applied = true;
             continue;
           }
           const prevProj =
             initialProjection !== null && Option.isSome(current.data) ? current.data.value : null;
-          const [step, next] = applyEvent(current, item);
+          const [ok, next] = applyTextDelta(current, item);
+          if (!ok) {
+            mismatch = item;
+            break;
+          }
           if (initialProjection !== null) {
             trackReplacements(prevProj, Option.isSome(next.data) ? next.data.value : null);
           }
           current = next;
           committedSequence = item.sequence;
-          if (step._tag === "delete") {
-            deleted = true;
-            break;
-          }
-          if (step._tag === "applied") {
-            applied = true;
-          }
+          applied = true;
+          continue;
         }
-        if (initialProjection !== null && Option.isSome(current.data)) {
-          const finalProjection = current.data.value;
-          if (typeof msgReplacement === "number") {
-            recordProjectionArrayReplacement(
-              initialProjection.messages,
-              finalProjection.messages,
-              msgReplacement,
-            );
-          }
-          if (typeof itemReplacement === "number") {
-            recordProjectionArrayReplacement(
-              initialProjection.turnItems,
-              finalProjection.turnItems,
-              itemReplacement,
-            );
-          }
-          if (typeof visibleReplacement === "number") {
-            recordProjectionArrayReplacement(
-              initialProjection.visibleTurnItems,
-              finalProjection.visibleTurnItems,
-              visibleReplacement,
-            );
-          }
+        const prevProj =
+          initialProjection !== null && Option.isSome(current.data) ? current.data.value : null;
+        const [step, next] = applyEvent(current, item);
+        if (initialProjection !== null) {
+          trackReplacements(prevProj, Option.isSome(next.data) ? next.data.value : null);
         }
-        if (mismatch !== null) {
-          // Keep failed catch-up or live delta batches out of "live" until snapshot repair completes.
-          const nextStatus =
-            initial.status === "live" || applied ? ("synchronizing" as const) : initial.status;
-          if (applied) {
-            return [
-              { _tag: "resync", sequence: committedSequence, mismatch },
-              { ...current, status: nextStatus, sequence: committedSequence },
-            ];
-          }
+        current = next;
+        committedSequence = item.sequence;
+        if (step._tag === "delete") {
+          deleted = true;
+          break;
+        }
+        if (step._tag === "applied") {
+          applied = true;
+        }
+      }
+      if (initialProjection !== null && Option.isSome(current.data)) {
+        const finalProjection = current.data.value;
+        if (typeof msgReplacement === "number") {
+          recordProjectionArrayReplacement(
+            initialProjection.messages,
+            finalProjection.messages,
+            msgReplacement,
+          );
+        }
+        if (typeof itemReplacement === "number") {
+          recordProjectionArrayReplacement(
+            initialProjection.turnItems,
+            finalProjection.turnItems,
+            itemReplacement,
+          );
+        }
+        if (typeof visibleReplacement === "number") {
+          recordProjectionArrayReplacement(
+            initialProjection.visibleTurnItems,
+            finalProjection.visibleTurnItems,
+            visibleReplacement,
+          );
+        }
+      }
+      if (mismatch !== null) {
+        // Keep failed catch-up or live delta batches out of "live" until snapshot repair completes.
+        const nextStatus =
+          initial.status === "live" || applied ? ("synchronizing" as const) : initial.status;
+        if (applied) {
           return [
             { _tag: "resync", sequence: committedSequence, mismatch },
-            nextStatus === initial.status ? initial : { ...initial, status: nextStatus },
+            { ...current, status: nextStatus, sequence: committedSequence },
           ];
         }
-        if (deleted) {
-          return [{ _tag: "delete", sequence: committedSequence }, initial];
-        }
-        // A batch that changed nothing keeps its state object, so readers do not re-render.
-        if (applied && Option.isSome(current.data)) {
-          return [
-            {
-              _tag: "applied",
-              sequence: committedSequence,
-              projection: current.data.value,
-              history: current.history,
-            },
-            {
-              ...current,
-              status: liveAfterBatch ? ("live" as const) : ("synchronizing" as const),
-              sequence: committedSequence,
-            },
-          ];
-        }
-        return [{ _tag: "noop", sequence: committedSequence }, initial];
-      },
-    );
+        return [
+          { _tag: "resync", sequence: committedSequence, mismatch },
+          nextStatus === initial.status ? initial : { ...initial, status: nextStatus },
+        ];
+      }
+      if (deleted) {
+        return [{ _tag: "delete", sequence: committedSequence }, initial];
+      }
+      // A batch that changed nothing keeps its state object, so readers do not re-render.
+      if (applied && Option.isSome(current.data)) {
+        return [
+          {
+            _tag: "applied",
+            sequence: committedSequence,
+            projection: current.data.value,
+            history: current.history,
+          },
+          {
+            ...current,
+            status: liveAfterBatch ? ("live" as const) : ("synchronizing" as const),
+            sequence: committedSequence,
+          },
+        ];
+      }
+      return [{ _tag: "noop", sequence: committedSequence }, initial];
+    };
 
+    // A failed text delta cuts the batch short. Only committed events can change cache ownership.
+    const applyLifecycle = Effect.fnUntraced(function* (through: number) {
+      for (const { item, epoch } of cacheLifecycle) {
+        if (item.sequence > through) break;
+        if (isCurrentCacheEpoch(projectionCacheEpoch)) projectionCacheEpoch = epoch;
+        if (item.event.type === "thread.archived") yield* removeCachedThread(item.sequence, epoch);
+        else yield* reviveOwnedCachedThread(epoch);
+      }
+    });
+    let revived = false;
+    const applyProjection =
+      cacheLifecycle.length === 0
+        ? SubscriptionRef.modify(state, reduceBatch)
+        : SubscriptionRef.modifyEffect(state, (current) => {
+            const next = reduceBatch(current);
+            const result = next[0];
+            const last = cacheLifecycle.findLast(({ item }) => item.sequence <= result.sequence);
+            // A subscriber may close immediately after seeing the active projection.
+            revived = result._tag !== "delete" && last?.item.event.type === "thread.unarchived";
+            return revived
+              ? applyLifecycle(result.sequence).pipe(Effect.as(next))
+              : Effect.succeed(next);
+          });
+    const result = yield* applyProjection;
     if (result.sequence > appliedSequence) {
       yield* SubscriptionRef.set(lastSequence, result.sequence);
     }
@@ -1101,6 +1277,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       }
     }
 
+    if (cacheLifecycle.length > 0 && !revived && result._tag !== "delete")
+      yield* applyLifecycle(result.sequence);
     if (result._tag === "resync") {
       const resyncCount = yield* Ref.updateAndGet(deltaResyncs, (count) => count + 1);
       const fallingBackToFullEvents = resyncCount >= MAX_TEXT_DELTA_RESYNCS;
@@ -1139,6 +1317,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       yield* setDeleted();
       return false;
     }
+    if (revived) yield* remember();
     if (result._tag === "applied" && shouldPersistThread(result.projection, result.history)) {
       const snapshotSequence = yield* SubscriptionRef.get(lastSequence);
       yield* queuePersist(
@@ -1155,7 +1334,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
 
   const applyItemLocked = Effect.fn("EnvironmentThreadState.applyItemLocked")(function* (
-    item: OrchestrationV2ThreadStreamItem,
+    item: Extract<OrchestrationV2ThreadStreamItem, { kind: "snapshot" | "synchronized" }>,
+    epoch: number,
   ) {
     if (item.kind === "synchronized") {
       yield* Ref.set(awaitingCompletion, false);
@@ -1170,31 +1350,27 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       return;
     }
 
-    if (item.kind === "snapshot") {
-      yield* Ref.set(forceSnapshot, false);
-      yield* SubscriptionRef.set(lastSequence, item.snapshotSequence);
-      const hasProgressiveHistory =
-        item.historyCursor !== undefined ||
-        item.hasMoreHistory !== undefined ||
-        item.latestLocalTurnOrdinal !== undefined;
-      const projection = boundedSnapshotProjection(item);
-      yield* setThread(
-        projection,
-        hasProgressiveHistory
-          ? { history: historyMetaFromSnapshot({ ...item, projection }) }
-          : { resetHistory: true },
-      );
-      return;
-    }
-
-    yield* applyEventsLocked([item], false);
+    if (isCurrentCacheEpoch(epoch)) yield* Ref.set(forceSnapshot, false);
+    yield* SubscriptionRef.set(lastSequence, item.snapshotSequence);
+    yield* reconcileCachedThread(item.projection, item.snapshotSequence, epoch);
+    const hasProgressiveHistory =
+      item.historyCursor !== undefined ||
+      item.hasMoreHistory !== undefined ||
+      item.latestLocalTurnOrdinal !== undefined;
+    const projection = boundedSnapshotProjection(item);
+    yield* setThread(
+      projection,
+      hasProgressiveHistory
+        ? { history: historyMetaFromSnapshot({ ...item, projection }) }
+        : { resetHistory: true },
+    );
   });
 
   // Items held until the completion marker apply together, so a replay-only resume renders once.
   // A new attempt drops the previous attempt's held and late items (unapplied, so its cursor
   // replays them). Both run under applyLock: each batch lands wholly before or after an attempt.
   let attempt: unknown;
-  let catchUp: OrchestrationV2ThreadStreamItem[] = [];
+  let catchUp: ReceivedItem[] = [];
   const startAttempt = applyLock.withPermits(1)(
     Effect.sync(() => {
       attempt = undefined;
@@ -1208,9 +1384,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     yield* applyLock.withPermits(1)(
       Effect.gen(function* () {
         let completes = false;
+        const receiptEpoch = currentCacheEpoch();
         for (const [input, item] of received) {
           if (input !== attempt) continue;
-          catchUp.push(item);
+          catchUp.push({ item, epoch: receiptEpoch });
           if (item.kind === "synchronized") {
             completes = true;
             // Set before the held items apply, so a save of them carries the id they came with.
@@ -1230,15 +1407,15 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         const items = catchUp;
         catchUp = [];
         let live = !(yield* Ref.get(awaitingCompletion));
-        let events: SequencedItem[] = [];
+        let events: ReceivedItem<SequencedItem>[] = [];
         let resyncing = false;
-        for (const item of items) {
+        for (const { item, epoch } of items) {
           if (
             item.kind === "unknown-event" ||
             item.kind === "text-delta" ||
             (item.kind === "event" && item.event.type !== "thread.deleted")
           ) {
-            events.push(item);
+            events.push({ item, epoch });
             continue;
           }
           // Pass completeCatchUp rather than clearing awaitingCompletion early, so a clean
@@ -1249,7 +1426,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             break;
           }
           events = [];
-          yield* applyItemLocked(item);
+          if (item.kind === "event") yield* applyEventsLocked([{ item, epoch }], false);
+          else yield* applyItemLocked(item, epoch);
           if (item.kind === "synchronized") live = true;
         }
         if (!resyncing) {
@@ -1260,6 +1438,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* Ref.set(awaitingCompletion, true);
         }
         yield* remember(items);
+        yield* requestCacheSnapshotLocked();
       }),
     );
   });
@@ -1778,18 +1957,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       (yield* Ref.get(socketOnlyOpen)) && Option.isNone((yield* SubscriptionRef.get(state)).data)
     );
   });
-  // A stream defect parks the subscription until something resubscribes it.
-  const resubscribes = yield* Queue.unbounded<void>();
   // A resumed replay that dies (an event this client cannot decode) dies the same
-  // way from the same cursor, so later attempts reload the full snapshot until one applies.
+  // way from the same cursor. Later attempts use forceSnapshot until one applies.
   const resuming = yield* Ref.make(false);
-  // A subagent can settle on the server without an event a replay would carry, so a cached
-  // live subagent opens with a snapshot rather than resuming from the saved cursor.
-  const forceSnapshot = yield* Ref.make(
-    Option.exists(cachedThread, (thread) =>
-      thread.subagents.some((subagent) => isOrchestrationV2WorkActive(subagent.status)),
-    ),
-  );
   const deltaResyncs = yield* Ref.make(0);
   const pendingDeltaResyncDelay = yield* Ref.make<Duration.Duration | undefined>(undefined);
   // Retries run several times a second, so a thread that never loaded keeps its error through
@@ -1888,6 +2058,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                 Effect.gen(function* () {
                   yield* SubscriptionRef.set(lastSequence, httpResult.snapshot.snapshotSequence);
                   eventLogId = httpResult.snapshot.eventLogId;
+                  yield* reconcileCachedThread(
+                    httpResult.snapshot.projection,
+                    httpResult.snapshot.snapshotSequence,
+                  );
                   const history: ThreadHistoryMeta =
                     httpResult.history !== undefined
                       ? historyMetaFromSnapshot({ ...httpResult.snapshot, ...httpResult.history })
@@ -2085,6 +2259,7 @@ const make = Effect.gen(function* () {
         (cache) =>
           Effect.sync(() => {
             const { environmentId } = parseThreadKey(key);
+            cache.eviction?.release();
             const entries = activeResumes.get(environmentId);
             if (entries === undefined || entries.get(key) !== cache) return;
             entries.delete(key);
@@ -2203,8 +2378,11 @@ const make = Effect.gen(function* () {
     saveLatestPage: Effect.fn("EnvironmentThreads.saveLatestPage")(function* (ref) {
       const key = threadKey(ref);
       const resume = () => activeResumes.get(ref.environmentId)?.get(key);
+      const epoch = cachedThreadSequenceEpoch(cache, ref.environmentId);
       const unread = () =>
         !activeSyncs.has(key) &&
+        cachedThreadSequenceEpoch(cache, ref.environmentId) === epoch &&
+        !isCachedThreadEvicted(cache, ref.environmentId, ref.threadId) &&
         loadingPages.has(key) &&
         resume()?.snapshot?.state.status !== "deleted" &&
         SubscriptionRef.getUnsafe(registry.entries).has(ref.environmentId);
@@ -2246,15 +2424,7 @@ const make = Effect.gen(function* () {
       loadingPages.delete(key);
       const resume = yield* RcMap.get(resumes, key);
       resume.deletedAt = deletedAt;
-      yield* cache
-        .removeThread(ref.environmentId, ref.threadId)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not remove the deleted thread's saved copy.").pipe(
-              Effect.annotateLogs({ ...ref, ...safeErrorLogAttributes(error) }),
-            ),
-          ),
-        );
+      yield* evictCachedThread(cache, ref.environmentId, ref.threadId, undefined, deletedAt);
     }, Effect.scoped),
   });
 });

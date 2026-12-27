@@ -60,6 +60,7 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointService.ts";
 import { providerThreadLogPath } from "./provider/EventNdjsonLogger.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
+import * as ThreadColdStorage from "./orchestration-v2/ThreadColdStorage.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import { threadHasQueuedTurnStart } from "./orchestration-v2/ThreadSettlementService.ts";
 import { MAX_OVERDUE_ARM_MS } from "./orchestration-v2/usageLimitRecovery.ts";
@@ -379,6 +380,7 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
+  const coldStorage = yield* ThreadColdStorage.ThreadColdStorage;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const sql = yield* SqlClient.SqlClient;
@@ -1388,7 +1390,7 @@ const make = Effect.gen(function* () {
       if (runId === null) return;
       const threadId = thread.id;
       const now = yield* DateTime.now;
-      yield* eventSink.write({
+      const write = eventSink.write({
         events: [
           {
             id: yield* ids.allocate.event({ threadId }),
@@ -1419,6 +1421,8 @@ const make = Effect.gen(function* () {
           },
         ],
       });
+      // An archived thread's run and item positions can be in cold storage.
+      yield* coldStorage.withHot(threadId, write);
     },
     Effect.catch((error) =>
       Effect.logWarning("storage cleanup could not note deleted packages in the thread", { error }),
@@ -3077,6 +3081,11 @@ const make = Effect.gen(function* () {
         AND json_valid(t.payload_json)
         AND t.thread_id NOT IN (
           SELECT thread_id FROM retained_checkpoint_threads WHERE thread_id IS NOT NULL
+        )
+        -- A failed purge can still replay checkpoint chunks after deleting their scope chunks.
+        AND NOT EXISTS (
+          SELECT 1 FROM thread_archive_manifests
+          WHERE thread_id = t.thread_id AND ${sql.literal(ProjectionStore.COLD_MANIFEST_SQL)}
         )
         AND NOT EXISTS (
           SELECT 1 FROM orchestration_v2_effect_outbox e

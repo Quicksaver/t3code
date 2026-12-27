@@ -22,6 +22,7 @@ import { isMacPlatform } from "./lib/utils";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
+import { ThreadRemovalCleanupObserver } from "./threadRemovalCleanupObserver";
 
 function AppNotifications({ router }: { readonly router: AppRouter }) {
   const m = useStableCallback(useMessages());
@@ -95,6 +96,7 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
     <I18nProvider>
       <AppAtomRegistryProvider>
         <AppNotifications router={router} />
+        <ThreadRemovalCleanupObserver />
         <RouterProvider router={router} />
         <ElectronBrowserHost />
         <QuitHoldOverlay />

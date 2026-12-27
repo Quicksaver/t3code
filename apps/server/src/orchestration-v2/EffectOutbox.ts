@@ -136,6 +136,14 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     attachmentIds: Schema.Array(Schema.String),
     skipReferenced: Schema.optional(Schema.Boolean),
   }),
+  /** Moves an archived thread's conversation rows into cold storage, or finalizes an unarchive. */
+  Schema.Struct({
+    type: Schema.Literal("thread.cold-archive"),
+  }),
+  /** Removes a deleted thread's conversation storage, keeping its deleted shell and lifecycle events. */
+  Schema.Struct({
+    type: Schema.Literal("thread.storage-purge"),
+  }),
   Schema.Struct({
     type: Schema.Literal("thread-content.purge"),
   }),
@@ -163,6 +171,8 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "preview.cleanup",
   "attachment.cleanup",
   "thread-content.purge",
+  "thread.cold-archive",
+  "thread.storage-purge",
   "thread-title.generate",
   "delegated-tasks.stop",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
@@ -200,6 +210,8 @@ const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLa
   "preview.cleanup": "housekeeping",
   "attachment.cleanup": "housekeeping",
   "thread-content.purge": "housekeeping",
+  "thread.cold-archive": "housekeeping",
+  "thread.storage-purge": "housekeeping",
 };
 
 const EFFECT_TYPES_BY_LANE: Record<
@@ -642,7 +654,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           );
           // A purge runs only after the thread's earlier jobs, so the mark holds until they are done.
           yield* Effect.forEach(
-            effects.filter((effect) => effect.request.type === "thread-content.purge"),
+            effects.filter(
+              (effect) =>
+                effect.request.type === "thread-content.purge" ||
+                effect.request.type === "thread.storage-purge",
+            ),
             (purge) => sql`
               UPDATE orchestration_v2_effect_outbox
               SET deleted_thread_cleanup = 1
@@ -650,7 +666,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 AND status IN ('pending', 'running')
                 AND effect_type IN (
                   'scheduled-tasks.cleanup', 'terminal.cleanup', 'preview.cleanup',
-                  'attachment.cleanup', 'thread-content.purge'
+                  'attachment.cleanup', 'thread-content.purge', 'thread.storage-purge'
                 )
             `,
             { concurrency: 1, discard: true },
