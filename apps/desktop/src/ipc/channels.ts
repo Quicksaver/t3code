@@ -168,3 +168,11 @@ export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
 export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
 export const RESTORE_BUNDLED_FRONTEND_CHANNEL = "desktop:restore-bundled-frontend";
 export const CHOOSE_CUSTOM_FRONTEND_CHANNEL = "desktop:choose-custom-frontend";
+
+export const DETACHED_PANELS_SYNC_CHANNEL = "desktop:detached-panels-sync";
+export const DETACHED_PANELS_REVEAL_CHANNEL = "desktop:detached-panels-reveal";
+export const DETACHED_PANELS_FOCUS_CHANNEL = "desktop:detached-panels-focus";
+export const DETACHED_PANELS_CLOSE_CHANNEL = "desktop:detached-panels-close";
+export const DETACHED_PANELS_CLOSE_REQUESTED_CHANNEL = "desktop:detached-panels-close-requested";
+export const DETACHED_PANELS_BOUNDS_CHANNEL = "desktop:detached-panels-bounds";
+export const DETACHED_PANELS_PREVIEW_COMMAND_CHANNEL = "desktop:detached-panels-preview-command";

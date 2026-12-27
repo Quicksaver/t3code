@@ -6,6 +6,7 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { Button } from "../ui/button";
@@ -22,7 +23,12 @@ interface CrumbsPullRequest {
   readonly title: string;
 }
 
-const openNumberContextMenu = (event: ReactMouseEvent, detail: CrumbsPullRequest, m: M): void => {
+const openNumberContextMenu = (
+  event: ReactMouseEvent,
+  detail: CrumbsPullRequest,
+  view: Window,
+  m: M,
+): void => {
   event.preventDefault();
   event.stopPropagation();
   void showPullRequestLinkContextMenu({
@@ -30,6 +36,7 @@ const openNumberContextMenu = (event: ReactMouseEvent, detail: CrumbsPullRequest
     openLabel: openOnHostLabel(sourceControlClients.get(detail.provider), m),
     position: { x: event.clientX, y: event.clientY },
     source: contextMenuSourceOf(event),
+    view,
   });
 };
 
@@ -76,6 +83,7 @@ function NumberLink({
 }) {
   const m = useMessages();
   const gt = useGT();
+  const view = useOwnerWindow();
   const openLink = useOpenLink(threadRef);
   return (
     <SharedTooltipTrigger
@@ -87,7 +95,7 @@ function NumberLink({
           onAuxClick={(event) => {
             if (event.button === 1) void openLink(detail.url, { event }).catch(console.error);
           }}
-          onContextMenu={(event) => openNumberContextMenu(event, detail, m)}
+          onContextMenu={(event) => openNumberContextMenu(event, detail, view, m)}
           className={cn(
             "inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium underline-offset-2 hover:underline",
             toneClassName,

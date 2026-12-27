@@ -72,14 +72,14 @@ import { usePreviewStreamAccess } from "~/state/previewStream";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
-import { startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
+import { browserSurface, startPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "~/keybindings";
 import { randomUUID } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { PreviewAnnotationSpeech } from "./PreviewAnnotationSpeech";
 import { previewBridge } from "./previewBridge";
-import { subscribePreviewAction } from "./previewActionBus";
+import { PREVIEW_COMMAND_ACTIONS, subscribePreviewAction } from "./previewActionBus";
 import { isHiddenFromPanel } from "./agentOpenedPreviews";
 import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
@@ -133,6 +133,9 @@ import { observeResize } from "~/lib/observeResize";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { detachPanelSurface } from "~/detachedPanels/detachedPanelActions";
+import { isDetachedPanelsSupported } from "~/detachedPanels/detachedPanelStore";
+import { useDetachedPanelWindow } from "~/detachedPanels/detachedPanelContext";
 
 type SavedCaptureArtifact = Pick<
   DesktopPreviewScreenshotArtifact | SavedBrowserRecording,
@@ -187,22 +190,24 @@ function ServerTabFileNotShown(props: {
   );
 }
 
-function focusPreviewWebview(runtimeTabId: string) {
-  document
+function focusPreviewWebview(runtimeTabId: string, ownerDocument: Document) {
+  ownerDocument
     .querySelector<HTMLElement>(`[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`)
     ?.focus();
 }
 
-function focusPreviewPage(runtimeTabId: string) {
-  const active = document.activeElement;
+function focusPreviewPage(runtimeTabId: string, ownerDocument: Document) {
+  const active = ownerDocument.activeElement;
   if (
     active &&
-    active !== document.body &&
-    !active.closest("[data-preview-panel-mode], [data-browser-surface-overlay]")
+    active !== ownerDocument.body &&
+    !active.closest(
+      "[data-preview-panel-mode], [data-browser-surface-overlay], [data-detached-panel-root]",
+    )
   ) {
     return;
   }
-  focusPreviewWebview(runtimeTabId);
+  focusPreviewWebview(runtimeTabId, ownerDocument);
 }
 
 export function PreviewView({
@@ -214,6 +219,9 @@ export function PreviewView({
 }: Props) {
   const gt = useGT();
   const messages = useMessages();
+  const detachedWindow = useDetachedPanelWindow();
+  const view = useOwnerWindow();
+  const ownerDocument = view.document;
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const [find, setFind] = useState<{ tabId: string; requestId: number } | null>(null);
   const [pickActive, setPickActive] = useState(false);
@@ -354,7 +362,9 @@ export function PreviewView({
       rememberPreviewUrl(threadRef, resolvedUrl);
       // A clicked card unmounts and focus recovery lands in the address field, so there a
       // focused field does not mean the user is typing.
-      if (!keepEditableFocus || !isEditableFocused()) focusPreviewPage(runtimeTabId);
+      if (!keepEditableFocus || !isEditableFocused(ownerDocument.activeElement)) {
+        focusPreviewPage(runtimeTabId, ownerDocument);
+      }
       return activeProfileId;
     }
     const openPanel = startPanelOpen();
@@ -478,7 +488,7 @@ export function PreviewView({
   // Otherwise focus falls to the body and the next find shortcut misses the preview.
   const closeFind = () => {
     setFind(null);
-    if (runtimeTabId) focusPreviewPage(runtimeTabId);
+    if (runtimeTabId) focusPreviewPage(runtimeTabId, ownerDocument);
   };
 
   const handleZoomIn = () => {
@@ -850,8 +860,7 @@ export function PreviewView({
       return;
     }
     // Capture app focus before main moves it into guest webContents.
-    const previouslyFocused =
-      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+    const previouslyFocused = ownerDocument.activeElement as HTMLElement | null;
     const pickRequest = { cancelled: false };
     let submitted = false;
     pickActiveRef.current = pickRequest;
@@ -892,7 +901,7 @@ export function PreviewView({
       if (pickRequest.cancelled) return;
       // Main's WebContents.focus() cannot move the embedder's DOM focus into a guest, so key
       // presses would stay in the app; only focusing the <webview> element hands them to the page.
-      focusPreviewWebview(runtimeTabId);
+      focusPreviewWebview(runtimeTabId, ownerDocument);
       const result = await bridge.pickElement(runtimeTabId, voice);
       if (!result || pickRequest.cancelled) return;
       // The accepted pick must survive further clicks, tab changes, and unmount; stop cancellation here.
@@ -967,7 +976,6 @@ export function PreviewView({
   }, [runtimeTabId]);
 
   // Subscribe only while visible; ChatView always owns URL-aware toggle-panel handling.
-  const view = useOwnerWindow();
   const onPreviewAction = useEffectEvent(
     (action: Parameters<Parameters<typeof subscribePreviewAction>[0]>[0]) => {
       switch (action) {
@@ -1003,23 +1011,22 @@ export function PreviewView({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to preview and desktop menu actions while the view is visible
   useEffect(() => {
     if (!visible) return;
+    // A detached view hears only its own window's actions, and the commands its page forwarded.
     const unsubscribeAction = subscribePreviewAction((action) => onPreviewAction(action), view);
-    // A focused page swallows its own keydowns, so the desktop forwards these
-    // shortcuts from the guest as menu actions instead. The guest is in the main window.
-    const unsubscribeMenu = (view === window ? window.desktopBridge : undefined)?.onMenuAction(
-      (action) => {
-        if (action === "preview.focusUrl") onPreviewAction("focus-url");
-        if (action === "preview.zoomIn") onPreviewAction("zoom-in");
-        if (action === "preview.zoomOut") onPreviewAction("zoom-out");
-        if (action === "preview.resetZoom") onPreviewAction("reset-zoom");
-        if (action === "preview.find") onPreviewAction("find");
-      },
-    );
+    const unsubscribeMenu = detachedWindow
+      ? window.desktopBridge?.detachedPanels?.onPreviewCommand(({ tabId, command }) => {
+          const action = PREVIEW_COMMAND_ACTIONS[command];
+          if (tabId === runtimeTabId && action !== undefined) onPreviewAction(action);
+        })
+      : (view === window ? window.desktopBridge : undefined)?.onMenuAction((action) => {
+          const previewAction = PREVIEW_COMMAND_ACTIONS[action];
+          if (previewAction !== undefined) onPreviewAction(previewAction);
+        });
     return () => {
       unsubscribeAction();
       unsubscribeMenu?.();
     };
-  }, [visible, view]);
+  }, [detachedWindow, runtimeTabId, visible, view]);
 
   const desktopSlotShown = Boolean(
     runtimeTabId && snapshot && !isServerTab && !showEmptyState && previewBridge,
@@ -1083,7 +1090,9 @@ export function PreviewView({
         captureDisabled={recordingRuntimeTabId === null && pageUnavailable}
         recording={recordingRuntimeTabId !== null}
         onPictureInPicture={
-          tabId && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
+          tabId && (isServerTab || previewBridge) && !detachedWindow
+            ? handlePictureInPicture
+            : undefined
         }
         pictureInPictureDisabled={pageUnavailable}
         onPickElement={previewBridge && tabId && !isServerTab ? handlePickElement : undefined}
@@ -1199,6 +1208,11 @@ export function PreviewView({
               key={runtimeTabId}
               tabId={runtimeTabId}
               visible={visible && !isUnreachable}
+              onDetach={
+                requestedTabId && isDetachedPanelsSupported()
+                  ? () => detachPanelSurface(threadRef, browserSurface(requestedTabId))
+                  : undefined
+              }
               className="absolute inset-0 h-full w-full"
             >
               {pageOverlays}

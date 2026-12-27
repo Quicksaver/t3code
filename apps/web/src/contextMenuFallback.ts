@@ -288,13 +288,14 @@ export function showContextMenuFallback<T extends string>(
   source?: ContextMenuSource,
   m: M = mSource,
   minWidth?: number,
+  requestedFrom?: Window,
 ): Promise<T | null> {
   dismissContextMenu();
   return new Promise<T | null>((resolve) => {
-    // A thread pop-out's chat runs in this page, so the globals name the main window.
-    const popout = focusedThreadPopout();
-    const view = popout?.window ?? window;
-    const ownerDocument = popout?.window.document ?? document;
+    // Thread pop-outs and detached panels run in this page, so the globals name the main window.
+    const childWindow = requestedFrom ?? focusedThreadPopout()?.window;
+    const view = childWindow ?? window;
+    const ownerDocument = childWindow?.document ?? document;
     let focusedElement = ownerDocument.activeElement;
     while (focusedElement?.shadowRoot?.activeElement) {
       focusedElement = focusedElement.shadowRoot.activeElement;
@@ -341,6 +342,8 @@ export function showContextMenuFallback<T extends string>(
       ownerDocument.removeEventListener("contextmenu", onContextMenu, true);
       ownerDocument.removeEventListener("focusin", onFocusIn);
       view.removeEventListener("blur", onWindowBlur);
+      view.removeEventListener("pagehide", onWindowBlur);
+      ownerDocument.removeEventListener("visibilitychange", onVisibilityChange);
       menuButton?.setAttribute("aria-expanded", "false");
       const shouldRestoreFocus =
         restoreFocus && isNodeWithinMenuStack(ownerDocument.activeElement, menuStack);
@@ -421,6 +424,9 @@ export function showContextMenuFallback<T extends string>(
       if (!isNodeWithinMenuStack(event.target, menuStack)) cleanup(null, false);
     };
     const onWindowBlur = () => cleanup(null, false);
+    const onVisibilityChange = () => {
+      if (ownerDocument.visibilityState === "hidden") cleanup(null, false);
+    };
 
     const onPointerDown = (event: PointerEvent) => {
       if (!canDismissFromPointer || isNodeWithinMenuStack(event.target, menuStack)) {
@@ -813,6 +819,9 @@ export function showContextMenuFallback<T extends string>(
     (firstAction ?? menuStack[0])?.focus({ preventScroll: true });
     ownerDocument.addEventListener("focusin", onFocusIn);
     view.addEventListener("blur", onWindowBlur);
+    // A window that never had focus closes or hides without a blur.
+    view.addEventListener("pagehide", onWindowBlur);
+    ownerDocument.addEventListener("visibilitychange", onVisibilityChange);
 
     requestAnimationFrame(() => {
       canDismissFromPointer = true;

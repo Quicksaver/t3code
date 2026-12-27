@@ -27,7 +27,8 @@ import {
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { findBarStepFromKey } from "~/keybindings";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isElementOfAnyWindow, isHTMLElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
+import { closestFileHost } from "~/lib/previewFocus";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { cn } from "~/lib/utils";
 import {
@@ -152,10 +153,9 @@ function fileFindHighlights(doc: Document) {
 /** Scrolls every scroller around a match, such as the list and a wide code block, to show it. */
 function scrollRangeIntoView(range: Range, surface: HTMLElement) {
   for (
-    let element =
-      range.startContainer instanceof Element
-        ? range.startContainer
-        : range.startContainer.parentElement;
+    let element = isElementOfAnyWindow(range.startContainer)
+      ? range.startContainer
+      : range.startContainer.parentElement;
     element && element !== surface;
     element = element.parentElement
   ) {
@@ -353,8 +353,9 @@ export function RenderedMarkdownFind(props: {
     const observer = new MutationObserver((records) => {
       let changed = false;
       for (const record of records) {
-        const target =
-          record.target instanceof Element ? record.target : record.target.parentElement;
+        const target = isElementOfAnyWindow(record.target)
+          ? record.target
+          : record.target.parentElement;
         const row = target?.closest<HTMLElement>(ROW_SELECTOR);
         if (row) drop(row);
         // Outside a row, only rows that mount or unmount matter.
@@ -458,7 +459,7 @@ export function RenderedMarkdownFind(props: {
     const previous = previousFocus.current;
     previousFocus.current = null;
     const target =
-      previous instanceof HTMLElement && previous.isConnected
+      isHTMLElementOfAnyWindow(previous) && previous.isConnected
         ? previous
         : surface?.querySelector<HTMLElement>("[tabindex]");
     target?.focus({ preventScroll: true });
@@ -495,7 +496,7 @@ export function RenderedMarkdownFind(props: {
         // after a mode change. The file tree beside the preview has its own search.
         when: () => {
           const focused = view.document.activeElement;
-          const host = surface.closest('[role="dialog"], [data-preview-panel-mode]');
+          const host = closestFileHost(surface);
           return (
             host?.contains(focused) === true &&
             focused?.closest("[data-file-browser-panel]") == null
@@ -509,7 +510,7 @@ export function RenderedMarkdownFind(props: {
     if (!open || event.key !== "Escape" || event.defaultPrevented) return;
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     // React bubbles keys from portaled children (the image dialog) through this surface.
-    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+    if (!isElementOfAnyWindow(event.target) || !event.currentTarget.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
     closeFind();

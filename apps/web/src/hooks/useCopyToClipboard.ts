@@ -8,7 +8,7 @@ import {
 import { msg, type Msg } from "gt-react";
 
 import { useStableCallback } from "./useStableCallback";
-import { focusedClipboard } from "../threadPopoutStore";
+import { focusedThreadPopout } from "../threadPopoutStore";
 
 /** `msg()` sentences, resolved when the error is shown, so users read whole ones. */
 export interface ClipboardTarget {
@@ -108,12 +108,31 @@ export class ClipboardReadError extends Schema.TaggedError<ClipboardReadError>()
   }
 }
 
+type ClipboardView = Window & typeof globalThis;
+
+let resolveClipboardView: (() => ClipboardView | null) | null = null;
+
+/**
+ * The window whose clipboard copies use, such as a focused detached panel window: Chromium
+ * rejects clipboard writes from a document that does not have focus.
+ */
+export function setClipboardViewResolver(resolver: (() => ClipboardView | null) | null): void {
+  resolveClipboardView = resolver;
+}
+
+/** A focused detached window, or undefined for this window's own globals. */
+function detachedClipboardView(): ClipboardView | undefined {
+  return resolveClipboardView?.() ?? (focusedThreadPopout()?.window as ClipboardView | undefined);
+}
+
 function writeTextWithExecCommand(
   value: string,
+  view: ClipboardView | undefined,
   extraFlavors?: Readonly<Record<string, string>>,
   requireHtml = false,
 ): boolean {
-  if (typeof document === "undefined" || typeof document.execCommand !== "function") return false;
+  const document = view?.document ?? globalThis.document;
+  if (document === undefined || typeof document.execCommand !== "function") return false;
 
   const textarea = document.createElement("textarea");
   textarea.value = value;
@@ -181,15 +200,20 @@ export async function writeTextToClipboard(
       ),
     };
 
-  if (typeof navigator === "undefined" || !focusedClipboard()?.writeText) {
-    if (writeTextWithExecCommand(value, extraFlavors, options?.requireHtml)) return true;
+  const view = detachedClipboardView();
+  const navigator = view?.navigator ?? globalThis.navigator;
+  if (navigator === undefined || !navigator.clipboard?.writeText) {
+    if (writeTextWithExecCommand(value, view, extraFlavors, options?.requireHtml)) return true;
     throw new ClipboardApiUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
+  // Items and blobs come from the clipboard's own realm.
+  const ClipboardItem = view?.ClipboardItem ?? globalThis.ClipboardItem;
+  const Blob = view?.Blob ?? globalThis.Blob;
 
   try {
-    if (extraFlavors && typeof ClipboardItem !== "undefined" && focusedClipboard().write) {
+    if (extraFlavors && ClipboardItem !== undefined && navigator.clipboard.write) {
       try {
-        await focusedClipboard().write([
+        await navigator.clipboard.write([
           new ClipboardItem({
             "text/plain": new Blob([value], { type: "text/plain" }),
             ...Object.fromEntries(
@@ -206,7 +230,7 @@ export async function writeTextToClipboard(
         const html = extraFlavors["text/html"];
         if (html) {
           try {
-            await focusedClipboard().write([
+            await navigator.clipboard.write([
               new ClipboardItem({
                 "text/plain": new Blob([value], { type: "text/plain" }),
                 "text/html": new Blob([html], { type: "text/html" }),
@@ -218,13 +242,13 @@ export async function writeTextToClipboard(
       }
     }
     if (options?.requireHtml) {
-      if (writeTextWithExecCommand(value, extraFlavors, true)) return true;
+      if (writeTextWithExecCommand(value, view, extraFlavors, true)) return true;
       throw new Error("HTML clipboard writing is unavailable or was rejected");
     }
-    await focusedClipboard().writeText(value);
+    await navigator.clipboard.writeText(value);
     return true;
   } catch (cause) {
-    if (!options?.requireHtml && writeTextWithExecCommand(value, extraFlavors)) {
+    if (!options?.requireHtml && writeTextWithExecCommand(value, view, extraFlavors)) {
       return true;
     }
     throw new ClipboardWriteError({ ...clipboardTargetFields(target, "failure"), cause });
@@ -236,11 +260,10 @@ export async function writePngToClipboard(
   png: () => Promise<Blob>,
   target?: ClipboardTarget,
 ): Promise<boolean> {
-  if (
-    typeof navigator === "undefined" ||
-    !focusedClipboard()?.write ||
-    typeof ClipboardItem === "undefined"
-  ) {
+  const view = detachedClipboardView();
+  const navigator = view?.navigator ?? globalThis.navigator;
+  const ClipboardItem = view?.ClipboardItem ?? globalThis.ClipboardItem;
+  if (!navigator?.clipboard?.write || ClipboardItem === undefined) {
     throw new ClipboardApiUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
   try {
@@ -248,7 +271,7 @@ export async function writePngToClipboard(
     // The clipboard can refuse before it reads the image; its rejection then reports the copy.
     void image.catch(() => undefined);
     // Safari rejects a clipboard write that starts after an await, so hand it the promise.
-    await focusedClipboard().write([new ClipboardItem({ "image/png": image })]);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
     return true;
   } catch (cause) {
     throw new ClipboardWriteError({ ...clipboardTargetFields(target, "failure"), cause });
@@ -256,16 +279,13 @@ export async function writePngToClipboard(
 }
 
 export async function readTextFromClipboard(target?: ClipboardTarget): Promise<string> {
-  if (
-    typeof window === "undefined" ||
-    typeof navigator === "undefined" ||
-    !focusedClipboard()?.readText
-  ) {
+  const navigator = detachedClipboardView()?.navigator ?? globalThis.navigator;
+  if (typeof window === "undefined" || navigator === undefined || !navigator.clipboard?.readText) {
     throw new ClipboardReadUnavailableError(clipboardTargetFields(target, "unavailable"));
   }
 
   try {
-    return await focusedClipboard().readText();
+    return await navigator.clipboard.readText();
   } catch (cause) {
     throw new ClipboardReadError({ ...clipboardTargetFields(target, "failure"), cause });
   }

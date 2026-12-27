@@ -3,6 +3,7 @@ import type {
   ContextMenuItem,
   ContextMenuSource,
   LocalApi,
+  PickFolderOptions,
 } from "@t3tools/contracts/ipc";
 import { getMessages, msg } from "gt-react";
 
@@ -11,12 +12,14 @@ import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
 
-let cachedApi: LocalApi | undefined;
+type WebLocalApi = ReturnType<typeof createLocalApi>;
 
-export function createLocalApi(): LocalApi {
+let cachedApi: WebLocalApi | undefined;
+
+export function createLocalApi() {
   return {
     dialogs: {
-      pickFolder: async (options) => {
+      pickFolder: async (options?: PickFolderOptions) => {
         if (!window.desktopBridge) return null;
         return window.desktopBridge.pickFolder(options);
       },
@@ -63,10 +66,18 @@ export function createLocalApi(): LocalApi {
         items: readonly ContextMenuItem<T>[],
         position?: { x: number; y: number },
         source?: ContextMenuSource,
-        options?: { minWidth: number },
+        /** `view` is the window the position is in. Callers a detached panel can show must pass it. */
+        options?: { minWidth?: number; view?: Window | undefined },
       ): Promise<T | null> => {
         const m = await getMessages();
-        return showContextMenuFallback(items, position, source, m, options?.minWidth);
+        return showContextMenuFallback(
+          items,
+          position,
+          source,
+          m,
+          options?.minWidth,
+          options?.view,
+        );
       },
       close: async () => {
         dismissContextMenu();
@@ -86,10 +97,10 @@ export function createLocalApi(): LocalApi {
         writeBrowserClientSettings(settings);
       },
     },
-  };
+  } satisfies LocalApi;
 }
 
-export function readLocalApi(): LocalApi | undefined {
+export function readLocalApi(): WebLocalApi | undefined {
   if (typeof window === "undefined") return undefined;
   if (cachedApi) return cachedApi;
 
@@ -97,7 +108,7 @@ export function readLocalApi(): LocalApi | undefined {
   return cachedApi;
 }
 
-export function ensureLocalApi(): LocalApi {
+export function ensureLocalApi(): WebLocalApi {
   const api = readLocalApi();
   if (!api) {
     throw new Error("Local API not found");

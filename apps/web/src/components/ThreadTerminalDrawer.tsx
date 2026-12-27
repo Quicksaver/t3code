@@ -1003,6 +1003,7 @@ function TerminalSessionViewport({
             }),
             { x: event.clientX, y: event.clientY },
             contextMenuSourceOf(event),
+            { view: event.view ?? undefined },
           );
         } catch (error) {
           reportIfCurrent(

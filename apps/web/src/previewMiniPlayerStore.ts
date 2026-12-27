@@ -4,6 +4,8 @@ import type { DevicePlatform } from "@t3tools/contracts/device";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
+import { isSurfaceDetached } from "./detachedPanels/detachedPanelStore";
+
 export interface PreviewMiniPlayerPosition {
   readonly x: number;
   readonly y: number;
@@ -83,6 +85,9 @@ export const usePreviewMiniPlayerStore = create<PreviewMiniPlayerStoreState>()((
   byThreadKey: {},
   open: (ref, source) =>
     set((state) => {
+      // A detached window already shows this source; it never floats as well.
+      const sourceRef = previewMiniPlayerSourceThreadRef(ref, source);
+      if (isSurfaceDetached(sourceRef, previewMiniPlayerSourceKey(source))) return state;
       const threadKey = scopedThreadKey(ref);
       const current = state.byThreadKey[threadKey];
       if (

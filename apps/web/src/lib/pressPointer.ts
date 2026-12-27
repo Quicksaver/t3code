@@ -1,3 +1,5 @@
+import { isElementOfAnyWindow } from "./ownerWindow";
+
 interface Pointer {
   readonly pointerId: number;
   readonly pointerType: string;
@@ -9,20 +11,30 @@ interface Move extends Pointer {
 }
 
 // Pens that dispatched their own pointerdown are real contacts, never a mouse press's moves.
-const pressedPens = new Set<number>();
+const pressedPens = new Map<number, symbol>();
 
-/** Records pen contacts in a document; a thread pop-out's must be tracked as well as this page's. */
+/** Track contacts in the main document, thread pop-outs and detached panels. */
 export function trackPenPresses(doc: Document) {
+  const owner = Symbol();
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
   const lift = (event: PointerEvent) => pressedPens.delete(event.pointerId);
   doc.addEventListener(
     "pointerdown",
     (event) => {
-      if (event.pointerType === "pen") pressedPens.add(event.pointerId);
+      if (event.pointerType === "pen") pressedPens.set(event.pointerId, owner);
     },
-    { capture: true },
+    options,
   );
-  doc.addEventListener("pointerup", lift, { capture: true });
-  doc.addEventListener("pointercancel", lift, { capture: true });
+  doc.addEventListener("pointerup", lift, options);
+  doc.addEventListener("pointercancel", lift, options);
+  return () => {
+    controller.abort();
+    // A popup can close mid-press without delivering pointerup or pointercancel.
+    for (const [id, source] of pressedPens) {
+      if (source === owner) pressedPens.delete(id);
+    }
+  };
 }
 
 if (typeof document !== "undefined") trackPenPresses(document);
@@ -39,10 +51,10 @@ export function isPressMove(press: Pointer, move: Move): boolean {
     return false;
   }
   if (pressedPens.has(move.pointerId)) return false;
-  const target = move.currentTarget;
+  const target = move.currentTarget ?? null;
   if (
-    typeof Element !== "undefined" &&
-    target instanceof Element &&
+    typeof Node !== "undefined" &&
+    isElementOfAnyWindow(target) &&
     target.hasPointerCapture(press.pointerId) &&
     !target.hasPointerCapture(move.pointerId)
   ) {

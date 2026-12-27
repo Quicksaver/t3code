@@ -11,8 +11,7 @@ import {
 } from "react";
 
 import { cn } from "~/lib/utils";
-import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
-import { usePortalContainer } from "./portal-container";
+import { usePortalContainer, usePortalTitlebarHeight } from "./portal-container";
 
 // Base UI's default, restated because a padding object zeroes the sides it omits.
 const COLLISION_PADDING = 5;
@@ -147,7 +146,7 @@ function TooltipPositioner({
     setAriaDescribedBy(describedTrigger, descriptionId, true);
     return () => setAriaDescribedBy(describedTrigger, descriptionId, false);
   }, [describedTrigger, descriptionId]);
-  const titlebarHeight = useNativeTitlebarHeight();
+  const titlebarHeight = usePortalTitlebarHeight();
   const holdPositionOnExit = use(TooltipScrollContext)?.holdPositionOnExit;
   return (
     <TooltipPrimitive.Positioner

@@ -1,11 +1,12 @@
 import type { FocusEvent } from "react";
 
+import { isElementOfAnyWindow } from "../lib/ownerWindow";
 import { browserSurfaceElementId } from "./browserSurfaceStore";
 
 /** 1 follows Tab, -1 follows Shift+Tab. */
 type TabDirection = 1 | -1;
 
-const HOST_SELECTOR = "[data-electron-browser-host]";
+const HOST_SELECTOR = "[data-electron-browser-host], [data-detached-webview-root]";
 const GUARD_SELECTOR = "[data-browser-surface-guard]";
 
 const SURFACE_SELECTOR = "[data-preview-viewport]";
@@ -13,11 +14,11 @@ const SURFACE_SELECTOR = "[data-preview-viewport]";
 let entering = false;
 // The app never sees a guest's keys, and a guest gives focus back with no `relatedTarget`. So focus
 // that reaches a guard came from the app only if the app saw the Tab that moved it.
-let tabbingFromApp = false;
+const tabbingFromApp = new WeakSet<Document>();
 
-function isTabStop(node: Node): boolean {
+function isTabStop(node: Node, elementClass: typeof HTMLElement): boolean {
   return (
-    node instanceof HTMLElement &&
+    node instanceof elementClass &&
     node.tabIndex >= 0 &&
     !node.matches(":disabled") &&
     node.closest(`[inert], ${HOST_SELECTOR}`) === null &&
@@ -27,8 +28,10 @@ function isTabStop(node: Node): boolean {
 
 /** The app's own tab stop next to an element, wrapping at the ends of the document. */
 function adjacentTabStop(from: Element, direction: TabDirection): HTMLElement | null {
+  const document = from.ownerDocument;
+  const elementClass = document.defaultView?.HTMLElement ?? HTMLElement;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, (node) =>
-    isTabStop(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+    isTabStop(node, elementClass) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
   );
   walker.currentNode = from;
   let stop = direction === 1 ? walker.nextNode() : walker.previousNode();
@@ -37,7 +40,7 @@ function adjacentTabStop(from: Element, direction: TabDirection): HTMLElement | 
     if (direction === 1) stop = walker.nextNode();
     else for (let last = walker.lastChild(); last; last = walker.lastChild()) stop = last;
   }
-  return stop instanceof HTMLElement ? stop : null;
+  return stop instanceof elementClass ? stop : null;
 }
 
 /**
@@ -47,7 +50,9 @@ function adjacentTabStop(from: Element, direction: TabDirection): HTMLElement | 
 function enterBrowserSurfaceOnTab(slot: Element, tabId: string, event: KeyboardEvent): void {
   if (event.key !== "Tab" || event.defaultPrevented) return;
   if (event.altKey || event.ctrlKey || event.metaKey) return;
-  tabbingFromApp = !document.activeElement?.closest(SURFACE_SELECTOR);
+  const document = slot.ownerDocument;
+  if (document.activeElement?.closest(SURFACE_SELECTOR)) tabbingFromApp.delete(document);
+  else tabbingFromApp.add(document);
   const guards = document
     .getElementById(browserSurfaceElementId(tabId))
     ?.querySelectorAll<HTMLElement>(GUARD_SELECTOR);
@@ -63,20 +68,23 @@ function enterBrowserSurfaceOnTab(slot: Element, tabId: string, event: KeyboardE
   entering = true;
   guard.focus({ preventScroll: true });
   entering = false;
-  tabbingFromApp = false;
+  tabbingFromApp.delete(document);
 }
 
 /** Puts a tab's page in the tab order at its slot while the slot is mounted. */
 export function connectBrowserSurfaceFocus(slot: Element, tabId: string): () => void {
+  const view = slot.ownerDocument.defaultView ?? window;
   const enterOnTab = (event: KeyboardEvent) => enterBrowserSurfaceOnTab(slot, tabId, event);
   const endTab = ({ target }: globalThis.FocusEvent) => {
-    if (target instanceof Element && !target.matches(GUARD_SELECTOR)) tabbingFromApp = false;
+    if (isElementOfAnyWindow(target) && !target.matches(GUARD_SELECTOR)) {
+      tabbingFromApp.delete(slot.ownerDocument);
+    }
   };
-  window.addEventListener("keydown", enterOnTab);
-  window.addEventListener("focus", endTab, true);
+  view.addEventListener("keydown", enterOnTab);
+  view.addEventListener("focus", endTab, true);
   return () => {
-    window.removeEventListener("keydown", enterOnTab);
-    window.removeEventListener("focus", endTab, true);
+    view.removeEventListener("keydown", enterOnTab);
+    view.removeEventListener("focus", endTab, true);
   };
 }
 
@@ -87,7 +95,8 @@ export function leaveBrowserSurface(
   edge: TabDirection,
 ): void {
   if (entering) return;
-  if (tabbingFromApp) {
+  const document = event.currentTarget.ownerDocument;
+  if (tabbingFromApp.has(document)) {
     // The page's turn is at its slot, so pass over the host.
     const host = event.currentTarget.closest(HOST_SELECTOR);
     if (host) adjacentTabStop(host, edge === 1 ? -1 : 1)?.focus();

@@ -17,7 +17,8 @@ import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, XIcon } from "luci
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { findBarStepFromKey } from "~/keybindings";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
+import { closestFileHost } from "~/lib/previewFocus";
 import { cn } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { observeResize } from "~/lib/observeResize";
@@ -389,8 +390,7 @@ export default function PdfViewer(props: {
         // except in the file tree, which has its own search.
         when: () => {
           const focused = view.document.activeElement;
-          const host =
-            root.current?.closest('[role="dialog"], [data-preview-panel-mode]') ?? root.current;
+          const host = closestFileHost(root.current) ?? root.current;
           return (
             host?.contains(focused) === true &&
             focused?.closest("[data-file-browser-panel]") == null
@@ -757,7 +757,8 @@ export default function PdfViewer(props: {
           event.keyCode === 229
         )
           return;
-        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        if (!isElementOfAnyWindow(event.target) || !event.currentTarget.contains(event.target))
+          return;
         if (findOpen && event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();

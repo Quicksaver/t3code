@@ -57,7 +57,9 @@ export function useSideThreadTrigger() {
           { id: "main", label: gt`Open in main view` },
         ] as const;
         void api.contextMenu
-          .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
+          .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event), {
+            view,
+          })
           .then(
             (clicked) => {
               if (clicked === "panel" || clicked === "main") open(clicked);

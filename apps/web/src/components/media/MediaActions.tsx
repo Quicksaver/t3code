@@ -24,6 +24,7 @@ import { useMessages, msg } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
@@ -175,6 +176,7 @@ export function MediaActions({
   showTooltip?: boolean;
 }) {
   const m = useMessages();
+  const view = useOwnerWindow();
   const { save, copyImage, canCopyFile, copyFile, canReadMedia, assertCanReadMedia } =
     useMediaActions(source);
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -230,9 +232,11 @@ export function MediaActions({
       }
 
       menuOpen.current = true;
-      const action = await api.contextMenu.show(items, position, menuSource).finally(() => {
-        menuOpen.current = false;
-      });
+      const action = await api.contextMenu
+        .show(items, position, menuSource, { view })
+        .finally(() => {
+          menuOpen.current = false;
+        });
       if (!action) return;
       failureTitle =
         action === "copy-full-path"

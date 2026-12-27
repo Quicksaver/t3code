@@ -367,15 +367,27 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     void launched.result;
   };
   const addTerminalSurfaceStable = useStableCallback(addTerminalSurface);
-  const splitPanelTerminal = (direction: "horizontal" | "vertical" = "horizontal") => {
-    if (
-      !activeThreadRef ||
-      activeRightPanelSurface?.kind !== "terminal" ||
-      activeRightPanelSurface.terminalIds.length >= MAX_TERMINALS_PER_GROUP
-    ) {
+  // A detached terminal names its own surface; the panel's chords act on its active surface.
+  const panelTerminalSurface = (surfaceId?: string) => {
+    if (!activeThreadRef) return null;
+    const surface =
+      surfaceId === undefined
+        ? activeRightPanelSurface
+        : selectThreadRightPanelState(
+            useRightPanelStore.getState().byThreadKey,
+            activeThreadRef,
+          ).surfaces.find((entry) => entry.id === surfaceId);
+    return surface?.kind === "terminal" ? surface : null;
+  };
+  const splitPanelTerminal = (
+    direction: "horizontal" | "vertical" = "horizontal",
+    targetSurfaceId?: string,
+  ) => {
+    const surface = panelTerminalSurface(targetSurfaceId);
+    if (!activeThreadRef || !surface || surface.terminalIds.length >= MAX_TERMINALS_PER_GROUP) {
       return;
     }
-    const surfaceId = activeRightPanelSurface.id;
+    const surfaceId = surface.id;
     const launched = terminalActions.launchTerminal({
       place: (terminalId) =>
         useRightPanelStore
@@ -391,11 +403,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     splitPanelTerminal("vertical");
   };
   const splitPanelTerminalVerticalStable = useStableCallback(splitPanelTerminalVertical);
-  const activatePanelTerminal = (terminalId: string) => {
-    if (!activeThreadRef || activeRightPanelSurface?.kind !== "terminal") return;
-    useRightPanelStore
-      .getState()
-      .activateTerminal(activeThreadRef, activeRightPanelSurface.id, terminalId);
+  const activatePanelTerminal = (terminalId: string, targetSurfaceId?: string) => {
+    const surface = panelTerminalSurface(targetSurfaceId);
+    if (!activeThreadRef || !surface) return;
+    useRightPanelStore.getState().activateTerminal(activeThreadRef, surface.id, terminalId);
     focusTerminal(activeThreadRef, terminalId);
   };
   const activatePanelTerminalStable = useStableCallback(activatePanelTerminal);
@@ -409,7 +420,13 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     terminalActions.closeTerminalSession(terminalId, target);
     storeCloseTerminal(target, terminalId);
     store.closeTerminal(target, surface.id, terminalId);
-    focusActivePanelTerminal(target);
+    // A surface that keeps other splits focuses its next one, even when detached.
+    const remaining = selectThreadRightPanelState(
+      useRightPanelStore.getState().byThreadKey,
+      target,
+    ).surfaces.find((entry) => entry.id === surface.id);
+    if (remaining?.kind === "terminal") focusTerminal(target, remaining.activeTerminalId);
+    else focusActivePanelTerminal(target);
   };
   const closePanelTerminalStable = useStableCallback(closePanelTerminal);
   const requestCloseTerminal = (terminalId: string) => {
@@ -422,10 +439,10 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     });
   };
   const requestCloseTerminalStable = useStableCallback(requestCloseTerminal);
-  const requestClosePanelTerminal = (terminalId: string) => {
+  const requestClosePanelTerminal = (terminalId: string, sourceView = view) => {
     if (!hasTerminalWriteAccess()) return;
     const label = activeTerminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
-    void confirmTerminalClose([label], view).then((confirmed) => {
+    void confirmTerminalClose([label], sourceView).then((confirmed) => {
       if (confirmed && readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
         closePanelTerminal(terminalId);
       }

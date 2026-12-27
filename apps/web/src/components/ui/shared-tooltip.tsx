@@ -167,11 +167,14 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
     commit({ ...current.current, open: false });
   };
   const findHoveredAncestor = (
+    anchor: HTMLElement,
     relatedTarget: EventTarget | null,
   ): [HTMLElement, HoveredTrigger] | null => {
-    let node: Node | null = relatedTarget instanceof Node ? relatedTarget : null;
+    const view = anchor.ownerDocument.defaultView ?? window;
+    let node: Node | null =
+      relatedTarget instanceof Node || relatedTarget instanceof view.Node ? relatedTarget : null;
     while (node) {
-      if (node instanceof HTMLElement) {
+      if (node instanceof HTMLElement || node instanceof view.HTMLElement) {
         const entry = hovered.current.get(node);
         if (entry) return [node, entry];
       }
@@ -246,7 +249,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         const existingGuard = safePolygon.current;
         if (existingGuard) {
           if (existingGuard.pending === anchor) {
-            existingGuard.pending = findHoveredAncestor(event.relatedTarget)?.[0] ?? null;
+            existingGuard.pending = findHoveredAncestor(anchor, event.relatedTarget)?.[0] ?? null;
           }
           if (existingGuard.anchor !== anchor) return;
           stopSafePolygon();
@@ -258,7 +261,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           // A sidebar badge can move when the pointer enters its popup and the row loses hover.
           active.positionAnchor?.freeze();
           const floating = popupRef.current;
-          const ancestor = findHoveredAncestor(event.relatedTarget);
+          const ancestor = findHoveredAncestor(anchor, event.relatedTarget);
           const guard: SafePolygonGuard = {
             anchor,
             pending: ancestor?.[0] ?? null,
@@ -298,7 +301,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         }
         if (isOwnActive || isOwnPending) {
           // Moving back onto an enclosing trigger fires no pointerenter there, so restore it here.
-          const ancestor = findHoveredAncestor(event.relatedTarget);
+          const ancestor = findHoveredAncestor(anchor, event.relatedTarget);
           if (ancestor) {
             const [parentAnchor, parentEntry] = ancestor;
             hover(parentAnchor, parentEntry.content, parentEntry.onHover);
@@ -331,14 +334,16 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       },
       hide,
       blur(anchor, next) {
-        const intoPopup = next instanceof Node && popupRef.current?.contains(next) === true;
+        const view = anchor.ownerDocument.defaultView ?? window;
+        const nextNode = next instanceof Node || next instanceof view.Node ? next : null;
+        const intoPopup = nextNode !== null && popupRef.current?.contains(nextNode) === true;
         if (intoPopup && current.current?.selectable) return;
         // A menu moves focus to the item under the pointer, which blurs the trigger it just left.
         const guard = safePolygon.current;
         if (
           guard?.anchor === anchor &&
-          next instanceof Node &&
-          (guard.pending?.contains(next) || intoPopup)
+          nextNode !== null &&
+          (guard.pending?.contains(nextNode) || intoPopup)
         ) {
           return;
         }
@@ -415,7 +420,12 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             onMouseEnter={() => api.holdOpen()}
             onMouseLeave={(event) => {
               const next = event.relatedTarget;
-              if (next instanceof Node && state.anchor.contains(next)) return;
+              const view = state.anchor.ownerDocument.defaultView ?? window;
+              if (
+                (next instanceof Node || next instanceof view.Node) &&
+                state.anchor.contains(next)
+              )
+                return;
               api.hide(state.anchor);
             }}
           >
@@ -520,8 +530,7 @@ export function useSharedTooltip(
     // Keyboard focus shows it at once, as Base UI does.
     onFocus: (event) => {
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
-      const focused = event.target instanceof Element ? event.target : event.currentTarget;
-      if (enabled && focused.matches(":focus-visible")) {
+      if (enabled && event.target.matches(":focus-visible")) {
         anchorRef.current = event.currentTarget;
         api.show(event.currentTarget, content, true);
       }

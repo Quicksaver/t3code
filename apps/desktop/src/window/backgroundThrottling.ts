@@ -15,7 +15,7 @@ const pageVisibility = ({ mainFrame }: Electron.WebContents) =>
  */
 export function holdBackgroundThrottlingOff(
   contents: Electron.WebContents,
-  reason: "frame-capture" | "thread-popouts",
+  reason: "first-reveal" | "frame-capture" | "thread-popouts" | "detached-panels",
   held: boolean,
 ): void {
   const reasons = holds.get(contents) ?? new Set<string>();
@@ -23,8 +23,13 @@ export function holdBackgroundThrottlingOff(
   if (held) reasons.add(reason);
   else reasons.delete(reason);
   const throttled = reasons.size === 0;
+  // The page draws the panels on screen, so it is in use even while its own window is hidden.
+  const drawsVisiblePanel = reasons.has("detached-panels");
+  if (drawsVisiblePanel && toldHidden.delete(contents)) {
+    contents.send(WINDOW_HIDDEN_STATE_CHANNEL, false);
+  }
   // An unthrottled page reads as visible, so a hidden one is told first that nobody came back.
-  if (!throttled && pageVisibility(contents) === "hidden") {
+  if (!throttled && !drawsVisiblePanel && pageVisibility(contents) === "hidden") {
     toldHidden.add(contents);
     contents.send(WINDOW_HIDDEN_STATE_CHANNEL, true);
   }

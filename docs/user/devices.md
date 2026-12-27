@@ -8,6 +8,7 @@ Open the right panel in a project thread and choose **Device** (first-time setup
 
 - Start a stopped device or attach to a running one; open additional devices via **+ → Device**.
 - Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), **Tools**, or **Float device over chat**.
+- On desktop, right-click a connected device's tab and choose **Open in new window** to [detach the screen](./thread-sidebar.md#open-panel-tabs-in-their-own-windows). Choose **Re-attach** before using **Float device over chat** again.
 - **Tools drawer**: Inspect the foreground app, toggle dark mode, text size, accessibility overlays, mock location, app permissions, iOS VoiceOver / test push notifications, and Android orientation / network toggles.
 - Closing a tab stops streaming without powering off the device. Turn off **Settings → Devices → Use devices** to stop helper processes.
 
@@ -27,7 +28,7 @@ On macOS and Windows, T3 Code requests the host GPU for smoother Android emulato
 
 Enable **Settings → Devices → Agents can use devices** so agents can drive devices through `agent-device` (restart existing agent sessions after enabling). First iOS tap builds a small test runner once per server (~2 minutes).
 
-When an agent opens a device, it floats over chat by default (disable **Settings → Browser → Auto-show floating preview** to open in the right panel instead). On mobile, tap the device button above the composer to watch and interact.
+When an agent opens a device, it stays in its own window if already detached. Otherwise, it floats over chat by default (disable **Settings → Browser → Auto-show floating preview** to open in the right panel instead). On mobile, tap the device button above the composer to watch and interact.
 
 ## Remote connections
 

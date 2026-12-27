@@ -37,11 +37,13 @@ export async function showPullRequestLinkContextMenu({
   openLabel,
   position,
   source,
+  view,
 }: {
   readonly url: string;
   readonly openLabel: string;
   readonly position: { readonly x: number; readonly y: number };
   readonly source: ContextMenuSource;
+  readonly view?: Window;
 }): Promise<void> {
   const m = await getMessages();
   const api = readLocalApi();
@@ -52,6 +54,7 @@ export async function showPullRequestLinkContextMenu({
       pullRequestLinkContextMenuItems(openLabel, m),
       position,
       source,
+      { view },
     );
   } catch {
     return;

@@ -3,8 +3,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PreviewCloseInput, PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+
 import { rendersServerTabNatively } from "~/browser/previewRuntime";
 import { useClosedViewStore } from "~/closedViewStore";
+import { closedDetachedPanel } from "~/detachedPanels/detachedPanelStore";
 import {
   beginPreviewSessionClose,
   cancelPreviewSessionClose,
@@ -46,10 +49,15 @@ export async function closePreviewSession<E>(
   }
   if (keepMounted) beginPreviewSessionClose(input.threadRef, input.tabId);
   if (input.snapshot) {
+    const detached = closedDetachedPanel(
+      scopedThreadKey(input.threadRef),
+      `browser:${input.tabId}`,
+    );
     useClosedViewStore.getState().remember({
       kind: "browser",
       threadRef: input.threadRef,
       snapshot: input.snapshot,
+      ...(detached ? { detached } : {}),
     });
   }
   return result;

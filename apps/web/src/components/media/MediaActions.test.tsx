@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   clipboard: vi.fn(),
   copyText: vi.fn(),
   menuFinished: null as (() => void) | null,
+  view: {},
 }));
 
 vi.mock("gt-react", async (importOriginal) => {
@@ -27,6 +28,7 @@ vi.mock("react", async (importOriginal) => ({
   useState: <A,>(initial: A) => [initial, () => {}],
 }));
 vi.mock("../../hooks/useCopyToClipboard", () => ({ writeTextToClipboard: state.copyText }));
+vi.mock("../../lib/ownerWindow", () => ({ useOwnerWindow: () => state.view }));
 vi.mock("../../localApi", () => ({
   readLocalApi: () => ({ contextMenu: { show: state.showMenu } }),
 }));
@@ -178,6 +180,7 @@ it.each(["workspace-file"] as const)(
       ]),
       { x: 1, y: 1 },
       "mouse",
+      { view: state.view },
     );
     await expect(useMediaActions(source).save()).rejects.toThrow("cannot read host files");
     await expect(useMediaActions(source).copyImage()).rejects.toThrow("cannot read host files");

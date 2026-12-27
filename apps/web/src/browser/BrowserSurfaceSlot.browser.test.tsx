@@ -4,9 +4,28 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
+import { OwnerWindowContext } from "../lib/ownerWindow";
 import { RightPanelSheet } from "../components/RightPanelSheet";
 import { BrowserSurfaceSlot } from "./BrowserSurfaceSlot";
 import { browserSurfaceElementId, useBrowserSurfaceStore } from "./browserSurfaceStore";
+
+it("offers an independent window for a browser attached to a thread pop-out", async () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  using _frame = { [Symbol.dispose]: () => frame.remove() };
+  const detach = vi.fn();
+  await using _screen = await render(
+    <OwnerWindowContext value={frame.contentWindow}>
+      <BrowserSurfaceSlot tabId="popout-tab" visible onDetach={detach} />
+    </OwnerWindowContext>,
+  );
+  await expect
+    .element(page.getByRole("button", { name: "Return to main window to view browser" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Open in new window" }).click();
+  expect(detach).toHaveBeenCalledOnce();
+  expect(useBrowserSurfaceStore.getState().byTabId["popout-tab"]).toBeUndefined();
+});
 
 it("presents a webview in the right panel sheet above the sheet, and its overlays above the webview", async () => {
   const onFind = vi.fn();

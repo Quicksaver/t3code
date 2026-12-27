@@ -10,6 +10,7 @@ import {
   revealInFileExplorerLabelForOs,
 } from "~/components/preview/fileExplorerLabel";
 import { useFileCopy } from "./components/files/useFileCopy";
+import { useOwnerWindow } from "./lib/ownerWindow";
 import { editorDisplayName } from "./editorLabels";
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { readLocalApi } from "./localApi";
@@ -199,6 +200,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     target: FileContextMenuTarget,
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    view?: Window,
   ): Promise<void> => {
     const api = readLocalApi();
     const items = buildFileContextMenuItems({
@@ -214,7 +216,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
       ...(canCopy ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }] : []),
     ];
     if (menu.length === 0 || api === undefined) return;
-    const clicked = await api.contextMenu.show(menu, position, source);
+    const clicked = await api.contextMenu.show(menu, position, source, { view });
     if (clicked === null) return;
     if (clicked === "copy-file") {
       if (canCopy) copyFile(target.workspaceRoot ?? absolutePath, absolutePath);
@@ -239,6 +241,7 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
 
 export function useFileContextMenuHandler(environmentId: EnvironmentId | null) {
   const contextMenu = useFileContextMenu(environmentId);
+  const view = useOwnerWindow();
   return (
     target: FileContextMenuTarget,
     event?: Pick<MouseEvent, "type" | "button" | "detail" | "clientX" | "clientY">,
@@ -247,6 +250,7 @@ export function useFileContextMenuHandler(environmentId: EnvironmentId | null) {
       target,
       event ? { x: event.clientX, y: event.clientY } : undefined,
       event ? contextMenuSourceOf(event) : undefined,
+      view,
     );
   };
 }

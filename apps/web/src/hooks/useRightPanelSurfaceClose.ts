@@ -165,28 +165,31 @@ export function useRightPanelSurfaceClose(input: {
     });
   };
 
-  const closeSurface = useStableCallback((surface: RightPanelSurface) => {
-    if (!threadRef) return;
-    if (surface.kind === "preview") {
-      closeSurfaces([surface]);
-      return;
-    }
-    if (
-      surface.kind !== "terminal" ||
-      !readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
-    ) {
-      finishClose([surface]);
-      return;
-    }
-    const otherLabels = surface.terminalIds
-      .filter((terminalId) => terminalId !== surface.activeTerminalId)
-      .map(labelFor);
-    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels], view).then(
-      (confirmed) => {
+  const closeSurface = useStableCallback(
+    (surface: RightPanelSurface, sourceView: Window = view) => {
+      if (!threadRef) return;
+      if (surface.kind === "preview") {
+        closeSurfaces([surface]);
+        return;
+      }
+      if (
+        surface.kind !== "terminal" ||
+        !readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
+      ) {
+        finishClose([surface]);
+        return;
+      }
+      const otherLabels = surface.terminalIds
+        .filter((terminalId) => terminalId !== surface.activeTerminalId)
+        .map(labelFor);
+      void confirmTerminalClose(
+        [labelFor(surface.activeTerminalId), ...otherLabels],
+        sourceView,
+      ).then((confirmed) => {
         if (confirmed) finishClose([surface]);
-      },
-    );
-  });
+      });
+    },
+  );
   const closeOtherSurfaces = useStableCallback((surface: RightPanelSurface) =>
     closeSurfaces(surfaces.filter((entry) => entry.id !== surface.id)),
   );

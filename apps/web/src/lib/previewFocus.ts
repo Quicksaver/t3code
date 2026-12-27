@@ -24,6 +24,17 @@ export function isPreviewFocused(doc: Document = document): boolean {
   );
 }
 
+/**
+ * The dialog, right panel or detached window showing a file. Its find shortcut works with focus
+ * anywhere in there.
+ */
+export function closestFileHost(element: Element | null): Element | null {
+  return (
+    element?.closest('[role="dialog"], [data-preview-panel-mode], [data-detached-panel-root]') ??
+    null
+  );
+}
+
 /** Narrower than isPreviewFocused, whose panel also hosts PR, diff, files and other surfaces. */
 export function isBrowserSurfaceFocused(doc: Document = document): boolean {
   const activeElement = doc.activeElement;

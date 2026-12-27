@@ -57,7 +57,7 @@ import { useFileDownload } from "./useFileDownload";
 import { useProjectPathSearch } from "~/state/queries";
 import type { FileTabMode } from "~/rightPanelStore";
 import { isMacPlatform } from "~/lib/utils";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { isHTMLElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -301,6 +301,7 @@ export default function FileBrowserPanel({
           ],
           position,
           pointerIsFresh ? pointer.source : undefined,
+          { view },
         );
         if (clicked === null) return;
         // Open-with submenu ids are absent from the top-level item list.
@@ -832,8 +833,11 @@ export default function FileBrowserPanel({
             }
             const row = event.nativeEvent
               .composedPath()
-              .find((node) => node instanceof HTMLElement && node.hasAttribute("data-item-path"));
-            const path = row instanceof HTMLElement ? row.getAttribute("data-item-path") : null;
+              .find(
+                (node): node is HTMLElement =>
+                  isHTMLElementOfAnyWindow(node) && node.hasAttribute("data-item-path"),
+              );
+            const path = row?.getAttribute("data-item-path");
             if (!path) return;
             if (path.endsWith("/")) {
               loadDirectoryOpenedInSearch(path);
