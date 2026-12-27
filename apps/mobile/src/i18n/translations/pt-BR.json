@@ -8471,5 +8471,6 @@
   "9ccddfede1724878": "espaços em branco",
   "e3b04ad131fd5924": "recolher arquivos",
   "427c3fd406560dff": "daltonismo",
-  "3e97b85dbe7cd3ff": "revisão"
+  "3e97b85dbe7cd3ff": "revisão",
+  "f6045ecabff04236": ["Não foi possível executar ", ["name"], " em ", ["environment"]]
 }

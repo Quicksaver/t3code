@@ -13001,5 +13001,7 @@
   "b6a3887f9f88accc": ["Blandat · ansluten på ", ["count"], " av ", ["total"]],
   "48f84d1e9a268072": ["Blandat · inloggad på ", ["count"], " av ", ["total"]],
   "e093287cf174e3bb": "Ingen behörighet att ändra",
-  "2b2a670d42a82cb0": "Avstängd"
+  "2b2a670d42a82cb0": "Avstängd",
+  "f6045ecabff04236": ["Det gick inte att köra ", ["name"], " på ", ["environment"]],
+  "64d08d761d093356": ["Från ", ["source"]]
 }

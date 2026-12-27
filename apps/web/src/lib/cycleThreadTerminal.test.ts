@@ -1,11 +1,22 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { projectActionThreadId } from "@t3tools/client-runtime/project-actions";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cycleThreadTerminal } from "./cycleThreadTerminal";
 import { registerTerminalFocusTarget } from "./terminalFocus";
+
+const available = () => true;
+
+const destination = {
+  environmentId: EnvironmentId.make("remote"),
+  environmentLabel: "Remote",
+  projectId: ProjectId.make("project"),
+  projectCwd: "/remote/project",
+  label: "Remote action",
+};
 
 function setup() {
   useTerminalUiStateStore.setState({
@@ -40,7 +51,7 @@ it("cycles drawer tabs and split panes in display order, wraps both ways, and fo
   try {
     drawer.setActiveTerminal(ref, "a");
     for (const expected of ["c", "b", "z", "a"]) {
-      expect(cycleThreadTerminal(ref, "drawer", "next")).toBe(true);
+      expect(cycleThreadTerminal(ref, "drawer", "next", available)).toBe(true);
       expect(
         selectThreadTerminalUiState(
           useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
@@ -49,12 +60,12 @@ it("cycles drawer tabs and split panes in display order, wraps both ways, and fo
       ).toBe(expected);
       expect(focused).toBe(expected);
     }
-    cycleThreadTerminal(ref, "drawer", "previous");
+    cycleThreadTerminal(ref, "drawer", "previous", available);
     expect(focused).toBe("z");
     const remoteRef = scopeThreadRef(EnvironmentId.make("remote"), ref.threadId);
-    expect(cycleThreadTerminal(remoteRef, "drawer", "next")).toBe(false);
+    expect(cycleThreadTerminal(remoteRef, "drawer", "next", available)).toBe(false);
     drawer.setTerminalOpen(ref, false);
-    expect(cycleThreadTerminal(ref, "drawer", "next")).toBe(false);
+    expect(cycleThreadTerminal(ref, "drawer", "next", available)).toBe(false);
   } finally {
     for (const dispose of unregister) dispose();
   }
@@ -72,14 +83,14 @@ it("cycles panel terminal surfaces and splits without changing the drawer", () =
   ).activeSurfaceId!;
   panels.splitTerminal(ref, firstSurfaceId, "b");
   panels.openFile(ref, "notes.md");
-  expect(cycleThreadTerminal(ref, "right-panel", "next")).toBe(false);
+  expect(cycleThreadTerminal(ref, "right-panel", "next", available)).toBe(false);
   panels.openTerminal(ref, "c");
   for (const [direction, expected] of [
     ["next", "a"],
     ["previous", "c"],
     ["previous", "b"],
   ] as const) {
-    expect(cycleThreadTerminal(ref, "right-panel", direction)).toBe(true);
+    expect(cycleThreadTerminal(ref, "right-panel", direction, available)).toBe(true);
     const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
     const active = state.surfaces.find((surface) => surface.id === state.activeSurfaceId);
     expect(active).toMatchObject({ kind: "terminal", activeTerminalId: expected });
@@ -89,5 +100,77 @@ it("cycles panel terminal surfaces and splits without changing the drawer", () =
       .activeTerminalId,
   ).toBe("drawer");
   panels.close(ref);
-  expect(cycleThreadTerminal(ref, "right-panel", "next")).toBe(false);
+  expect(cycleThreadTerminal(ref, "right-panel", "next", available)).toBe(false);
 });
+
+it("cycles local and destination-owned terminals with a shared pane ID", () => {
+  const thread = setup();
+  const remote = scopeThreadRef(destination.environmentId, projectActionThreadId(destination));
+  const panels = useRightPanelStore.getState();
+  panels.openTerminal(thread, "shared");
+  panels.openTerminal(thread, "action", destination);
+  panels.splitTerminal(thread, "terminal:action", "shared");
+  panels.activateSurface(thread, "terminal:shared");
+
+  let focused: [typeof thread, string] | undefined;
+  const targets = [
+    [thread, "shared"],
+    [remote, "action"],
+    [remote, "shared"],
+  ] as const;
+  const unregister = targets.map(([threadRef, terminalId]) =>
+    registerTerminalFocusTarget({
+      threadRef,
+      terminalId,
+      focus: () => {
+        focused = [threadRef, terminalId];
+        return true;
+      },
+    }),
+  );
+  try {
+    for (const expected of [
+      [remote, "action"],
+      [remote, "shared"],
+      [thread, "shared"],
+    ]) {
+      expect(cycleThreadTerminal(thread, "right-panel", "next", available)).toBe(true);
+      expect(focused).toEqual(expected);
+    }
+    panels.activateSurface(thread, "terminal:action");
+    const destinationOnly = (id: EnvironmentId) => id === destination.environmentId;
+    expect(cycleThreadTerminal(thread, "right-panel", "next", destinationOnly)).toBe(true);
+    expect(focused).toEqual([remote, "action"]);
+    expect(cycleThreadTerminal(thread, "right-panel", "previous", destinationOnly)).toBe(true);
+    expect(focused).toEqual([remote, "shared"]);
+  } finally {
+    for (const dispose of unregister) dispose();
+  }
+});
+
+it.each(["missing grant", "missing project"])(
+  "cycles past a saved destination terminal with a %s",
+  (unavailable) => {
+    const thread = setup();
+    const panels = useRightPanelStore.getState();
+    panels.openTerminal(thread, "before");
+    panels.openTerminal(thread, "action", destination);
+    panels.openTerminal(thread, "after");
+    panels.activateSurface(thread, "terminal:before");
+    const canUse = (environmentId: EnvironmentId, projectId?: ProjectId) =>
+      unavailable === "missing grant"
+        ? environmentId !== destination.environmentId
+        : projectId !== destination.projectId;
+    const active = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, thread)
+        .activeSurfaceId;
+
+    expect(cycleThreadTerminal(thread, "right-panel", "next", canUse)).toBe(true);
+    expect(active()).toBe("terminal:after");
+    expect(cycleThreadTerminal(thread, "right-panel", "previous", canUse)).toBe(true);
+    expect(active()).toBe("terminal:before");
+    panels.activateSurface(thread, "terminal:action");
+    expect(cycleThreadTerminal(thread, "right-panel", "next", canUse)).toBe(true);
+    expect(active()).toBe("terminal:after");
+  },
+);

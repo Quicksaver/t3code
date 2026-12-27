@@ -267,7 +267,8 @@ export class TerminalManager extends Context.Service<
 
     /** Omit terminalId to close all sessions for the thread. */
     readonly close: (
-      input: TerminalCloseInput & { readonly expectedPid?: number },
+      input: TerminalCloseInput,
+      viewerId?: string,
     ) => Effect.Effect<void, TerminalError>;
 
     readonly closeOnSettle: (input: { readonly threadId: string }) => Effect.Effect<void>;
@@ -487,6 +488,7 @@ function snapshot(
     status: session.status,
     pid: session.pid,
     supportsConditionalWrites: true,
+    supportsInitialWriteClose: true,
     ...snapshotHistory(session, supportsSnapshotSequenceState, maxHistoryBytes),
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
@@ -578,6 +580,7 @@ function snapshotForAttach(
     status: session.status,
     pid: session.pid,
     supportsConditionalWrites: true,
+    supportsInitialWriteClose: true,
     history: delta,
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
@@ -2663,6 +2666,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     PtyAdapter.PtyProcess,
     {
       readonly owner: string;
+      readonly initialWrite: boolean;
       readonly finished: Deferred.Deferred<void>;
       lastWrite: number;
       readonly bracketed: boolean;
@@ -3560,12 +3564,29 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
   });
 
-  const stopProcess = Effect.fn("terminal.stopProcess")(function* (session: TerminalSessionState) {
+  type InitialWriteGuard = { readonly pid: number; readonly owner: string };
+  const stopProcess = Effect.fn("terminal.stopProcess")(function* (
+    session: TerminalSessionState,
+    guard?: InitialWriteGuard,
+  ) {
     const process = session.process;
-    if (!process) return;
+    if (!process) return !guard;
 
     const updatedAt = yield* nowIso;
-    yield* modifyManagerState((state) => {
+    const stopped = yield* modifyManagerState((state) => {
+      // Frame expiry and writes do not take the thread lock. Check ownership as we detach the PTY.
+      if (guard) {
+        const frame = activePastes.get(process);
+        if (
+          session.process !== process ||
+          session.status !== "running" ||
+          process.pid !== guard.pid ||
+          !frame?.initialWrite ||
+          frame.owner !== guard.owner
+        ) {
+          return [false, state] as const;
+        }
+      }
       cleanupProcessHandles(session);
       session.process = null;
       releasePaste(process);
@@ -3580,8 +3601,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.pendingProcessEventIndex = 0;
       session.processEventDrainRunning = false;
       session.updatedAt = updatedAt;
-      return [undefined, state] as const;
+      return [true, state] as const;
     });
+    if (!stopped) return false;
 
     yield* clearKillFiber(process);
     yield* unregisterTerminal({
@@ -3590,6 +3612,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
     yield* startKillEscalation(process, session.threadId, session.terminalId);
     yield* evictInactiveSessionsIfNeeded();
+    return true;
   });
 
   const trySpawn = Effect.fn("terminal.trySpawn")(function* (
@@ -3922,12 +3945,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     threadId: string,
     terminalId: string,
     deleteHistoryOnClose: boolean,
+    guard?: InitialWriteGuard,
   ) {
     const key = toSessionKey(threadId, terminalId);
     const session = yield* getSession(threadId, terminalId);
 
+    if (guard && Option.isNone(session)) return false;
     if (Option.isSome(session)) {
-      yield* stopProcess(session.value);
+      if (!(yield* stopProcess(session.value, guard))) return false;
       yield* unregisterTerminal({ threadId, terminalId });
       yield* persistHistory(threadId, terminalId, session.value.history);
     }
@@ -3968,6 +3993,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       yield* flushPersist(threadId, terminalId);
       yield* deleteHistory(threadId, terminalId);
     }
+    return true;
   });
 
   // Two unchanged snapshots cover children forked just after the first snapshot.
@@ -4932,7 +4958,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
     if (phase === "continue" || phase === "end" || phase === "abort") {
       const paste = activePastes.get(process);
-      if (!paste || paste.owner !== viewerId || paste.bracketed !== bracketed) {
+      if (
+        !paste ||
+        paste.owner !== viewerId ||
+        paste.bracketed !== bracketed ||
+        paste.initialWrite !== (input.initialWrite === true)
+      ) {
         if (phase === "abort") return;
         return yield* writeError("Split terminal write is no longer active");
       }
@@ -5052,6 +5083,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const paste = {
       owner: viewerId,
+      initialWrite: !bracketed && input.initialWrite === true,
       bracketed,
       finished: Deferred.makeUnsafe<void>(),
       lastWrite: clock.currentTimeMillisUnsafe(),
@@ -5187,18 +5219,29 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }),
     );
 
-  const close: TerminalManager["Service"]["close"] = (input) =>
+  const close: TerminalManager["Service"]["close"] = (input, viewerId) =>
     withThreadLock(
       input.threadId,
       Effect.gen(function* () {
-        if (input.terminalId) {
-          if (input.expectedPid !== undefined) {
+        let guard: InitialWriteGuard | undefined;
+        if (input.expectedPid !== undefined) {
+          if (!input.terminalId) return yield* new TerminalProcessChangedError();
+          if (viewerId === undefined) {
+            // Server-run setup and settle scripts have no viewer or initial write frame.
             const session = yield* getSession(input.threadId, input.terminalId);
-            if (Option.isNone(session) || session.value.pid !== input.expectedPid) {
-              return;
-            }
+            if (Option.isNone(session) || session.value.pid !== input.expectedPid) return;
+          } else {
+            guard = { pid: input.expectedPid, owner: viewerId };
           }
-          yield* closeSession(input.threadId, input.terminalId, input.deleteHistory === true);
+        }
+        if (input.terminalId) {
+          const closed = yield* closeSession(
+            input.threadId,
+            input.terminalId,
+            input.deleteHistory === true,
+            guard,
+          );
+          if (!closed) return yield* new TerminalProcessChangedError();
           return;
         }
 

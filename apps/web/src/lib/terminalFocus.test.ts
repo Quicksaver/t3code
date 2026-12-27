@@ -1,10 +1,17 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { projectActionThreadId } from "@t3tools/client-runtime/project-actions";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
+import {
+  hostRightPanel,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
+  consumePendingTerminalFocus,
+  focusActivePanelTerminal,
   focusPanelTerminalAfterClose,
   focusTerminal,
   registerTerminalFocusTarget,
@@ -15,10 +22,14 @@ const threadRef = (threadId: string) =>
   scopeThreadRef(EnvironmentId.make("env"), ThreadId.make(threadId));
 
 // Node has no DOM; entry only listens on the root's document for focus changes.
-const enterThread = (ref: ReturnType<typeof threadRef>, focusComposer: () => void) =>
+const enterThread = (
+  ref: ReturnType<typeof threadRef>,
+  focusComposer: () => void,
+  ownerDocument = Object.assign(new EventTarget(), { activeElement: null as Element | null }),
+) =>
   restoreFocusOnThreadEnter(ref, {
     root: {
-      ownerDocument: Object.assign(new EventTarget(), { activeElement: null }),
+      ownerDocument,
     } as unknown as HTMLElement,
     focusComposer,
   });
@@ -79,6 +90,43 @@ describe("focusTerminal", () => {
     unregisterSecond();
   });
 
+  it.each(["thread terminal", "remote panel terminal"] as const)(
+    "focuses a hidden %s once it is shown",
+    (control) => {
+      const ref = threadRef(`shown-later-${control}`);
+      const destination = {
+        environmentId: EnvironmentId.make("destination"),
+        projectId: ProjectId.make("focus-pending"),
+        projectCwd: "/destination",
+        environmentLabel: "Mac",
+        label: "Run on Mac",
+      };
+      const remote = control === "remote panel terminal";
+      const target = remote
+        ? scopeThreadRef(destination.environmentId, projectActionThreadId(destination))
+        : ref;
+      const root = {
+        ownerDocument: Object.assign(new EventTarget(), { activeElement: null }),
+      } as unknown as HTMLElement;
+      const enter = () => restoreFocusOnThreadEnter(ref, { root, focusComposer: () => {} });
+      const leave = enter();
+      if (remote) useRightPanelStore.getState().openTerminal(ref, "a", destination);
+      let canFocus = false;
+      const focus = vi.fn(() => canFocus);
+      const unregister = registerTerminalFocusTarget({ threadRef: target, terminalId: "a", focus });
+
+      focusTerminal(target, "a");
+      leave();
+      using _leave = { [Symbol.dispose]: enter() };
+      canFocus = true;
+      consumePendingTerminalFocus(target, "a");
+      consumePendingTerminalFocus(target, "a");
+
+      expect(focus).toHaveBeenCalledTimes(2);
+      unregister();
+    },
+  );
+
   it("focuses the composer when the drawer is open but the thread has no remembered focus", () => {
     const ref = threadRef("entered");
     useTerminalUiStateStore.getState().ensureTerminal(ref, "a", { open: true, active: true });
@@ -93,6 +141,106 @@ describe("focusTerminal", () => {
     leave();
     unregister();
   });
+
+  it("restores the remote panel terminal after re-entering while the panel shows it", () => {
+    const ref = threadRef("re-entered-remote");
+    const destination = {
+      environmentId: EnvironmentId.make("destination"),
+      projectId: ProjectId.make("focus-return"),
+      projectCwd: "/destination",
+      environmentLabel: "Mac",
+      label: "Run on Mac",
+    };
+    const target = scopeThreadRef(destination.environmentId, projectActionThreadId(destination));
+    useRightPanelStore.getState().openTerminal(ref, "same-id", destination);
+    useTerminalUiStateStore.getState().ensureTerminal(ref, "same-id", { open: true, active: true });
+    const ownerDocument = Object.assign(new EventTarget(), {
+      activeElement: null as Element | null,
+    });
+    const element = { contains: (active: unknown) => active === element } as HTMLElement;
+    const drawer = vi.fn(() => true);
+    using _drawer = {
+      [Symbol.dispose]: registerTerminalFocusTarget({
+        threadRef: ref,
+        terminalId: "same-id",
+        focus: drawer,
+      }),
+    };
+    const focus = vi.fn(() => {
+      ownerDocument.activeElement = element;
+      ownerDocument.dispatchEvent(new Event("focusin"));
+      return true;
+    });
+    using _target = {
+      [Symbol.dispose]: registerTerminalFocusTarget({
+        threadRef: target,
+        terminalId: "same-id",
+        element,
+        focus,
+      }),
+    };
+
+    const leaveFirst = enterThread(ref, () => {}, ownerDocument);
+    focusTerminal(target, "same-id");
+    leaveFirst();
+    focus.mockClear();
+    const leaveSecond = enterThread(ref, () => {}, ownerDocument);
+
+    expect(focus).toHaveBeenCalledOnce();
+    leaveSecond();
+
+    useRightPanelStore.getState().close(ref);
+    focus.mockClear();
+    const focusComposer = vi.fn();
+    using _leave = { [Symbol.dispose]: enterThread(ref, focusComposer, ownerDocument) };
+    expect(focusComposer).toHaveBeenCalledOnce();
+    expect(focus).not.toHaveBeenCalled();
+    expect(drawer).not.toHaveBeenCalled();
+  });
+
+  it.each(["local", "remote", "hosted-remote"])(
+    "focuses the %s panel terminal a closed surface falls back to",
+    (kind) => {
+      const ref = threadRef(`panel-fallback-${kind}`);
+      const host = kind === "hosted-remote" ? threadRef("parent-panel") : ref;
+      using _host =
+        kind === "hosted-remote" ? { [Symbol.dispose]: hostRightPanel(ref, host) } : undefined;
+      const destination =
+        kind === "local"
+          ? undefined
+          : {
+              environmentId: EnvironmentId.make("destination"),
+              projectId: ProjectId.make("destination-project"),
+              projectCwd: "/destination",
+              environmentLabel: "Mac",
+              label: "Run on Mac",
+            };
+      const terminalRef = destination
+        ? { environmentId: destination.environmentId, threadId: projectActionThreadId(destination) }
+        : ref;
+      const panel = useRightPanelStore.getState();
+      panel.openTerminal(ref, "a", destination);
+      panel.open(ref, "diff");
+      const { activeSurfaceId: diffSurfaceId } = selectThreadRightPanelState(
+        useRightPanelStore.getState().byThreadKey,
+        host,
+      );
+      const focus = vi.fn(() => true);
+      using _focus = {
+        [Symbol.dispose]: registerTerminalFocusTarget({
+          threadRef: terminalRef,
+          terminalId: "a",
+          focus,
+        }),
+      };
+      expect(diffSurfaceId).not.toBeNull();
+
+      useRightPanelStore.getState().closeSurface(ref, diffSurfaceId!);
+      focusActivePanelTerminal(ref);
+
+      expect(focus).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("refocuses the panel terminal only when closing changed the active surface", () => {
     const ref = threadRef("panel-after-close");

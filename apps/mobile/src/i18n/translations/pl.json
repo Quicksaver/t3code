@@ -9149,5 +9149,6 @@
   "9ccddfede1724878": "białe znaki",
   "e3b04ad131fd5924": "zwijaj pliki",
   "427c3fd406560dff": "daltonizm",
-  "3e97b85dbe7cd3ff": "przegląd"
+  "3e97b85dbe7cd3ff": "przegląd",
+  "f6045ecabff04236": ["Nie udało się uruchomić ", ["name"], " w środowisku ", ["environment"]]
 }

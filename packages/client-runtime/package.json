@@ -36,6 +36,7 @@
     "./whitespace-changes": "./src/whitespaceChanges.ts",
     "./diff-colors": "./src/diffColors.ts",
     "./process-signal": "./src/processSignal.ts",
+    "./project-actions": "./src/projectActions.ts",
     "./workspace-basename-lookup": "./src/workspaceBasenameLookup.ts",
     "./relative-time": "./src/relativeTime.ts",
     "./weekday-label": "./src/weekdayLabel.ts",

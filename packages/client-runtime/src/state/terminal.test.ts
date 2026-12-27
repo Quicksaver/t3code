@@ -1,4 +1,5 @@
 import { it as effectIt } from "@effect/vitest";
+import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -45,6 +46,7 @@ import {
   type TerminalSessionMode,
 } from "./terminal.ts";
 import { runAtomCommand } from "./runtime.ts";
+import { createEnvironmentSessionAtoms } from "./session.ts";
 import {
   EMPTY_TERMINAL_BUFFER_STATE,
   terminalOutputText,
@@ -501,6 +503,7 @@ const makeTerminalAtomsHarness = Effect.fnUntraced(function* (options?: {
   );
   return {
     atoms: createTerminalEnvironmentAtoms(runtime),
+    session: createEnvironmentSessionAtoms(runtime).sessionStateAtom(environmentId),
     attachInputs,
     observeInputs,
     events,
@@ -550,7 +553,23 @@ effectIt.effect("attach waits for a pending open of the same terminal", () =>
         return Stream.never;
       },
     });
-    const registry = AtomRegistry.make();
+    const registry = AtomRegistry.make({
+      initialValues: [
+        Atom.initialValue(
+          harness.session,
+          AsyncResult.success({
+            authenticated: true,
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test",
+            },
+            permissions: [AuthTerminalOperateScope],
+          }),
+        ),
+      ],
+    });
     const opened = runAtomCommand(registry, harness.atoms.open, {
       environmentId,
       input: { threadId, terminalId: "term-1", cwd: "/repo" },
