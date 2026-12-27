@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import {
   type ArchivedSnapshotEntry,
-  createArchivedThreadSnapshotsAtomFamily,
+  createArchivedThreadSnapshots,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
@@ -55,8 +55,9 @@ const orchestration = createOrchestrationEnvironmentAtoms(connectionAtomRuntime,
 const archivedSnapshotAtom = (environmentId: EnvironmentId) =>
   orchestration.archivedShellSnapshot({ environmentId, input: {} });
 
-const archivedSnapshotsAtom = createArchivedThreadSnapshotsAtomFamily({
+const { snapshotsAtom: archivedSnapshotsAtom } = createArchivedThreadSnapshots({
   getSnapshotAtom: archivedSnapshotAtom,
+  getLiveShellAtom: environmentShell.stateValueAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   hiddenThreadKeysAtom: environmentThreadShells.hiddenThreadKeysAtom,
   liveThreadRefsAtom: environmentThreadShells.threadRefsAtom,
