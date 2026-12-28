@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type UsageBucket,
+  type UsageProject,
   type UsageProviderKind,
   type UsageSource,
   type UsageSourceFingerprint,
@@ -38,8 +39,24 @@ export interface ModelTotals {
   readonly tokenShare: number;
 }
 
+export interface ProjectTotals {
+  readonly key: string;
+  /** Null for the usage that no single T3 project claims. */
+  readonly title: string | null;
+  /** What tells this project from the others listed: its environment, its folder, or both. */
+  readonly detail: string | null;
+  readonly costUsd: number;
+  readonly totalTokens: number;
+  readonly records: number;
+  readonly unpricedRecords: number;
+  readonly costShare: number;
+  readonly tokenShare: number;
+}
+
 /** When every record lacks rates, costUsd is unknown and must not be displayed as a dollar figure. */
-export function isModelCostUnknown(model: ModelTotals): boolean {
+export function isModelCostUnknown(
+  model: Pick<ModelTotals, "records" | "unpricedRecords">,
+): boolean {
   return model.records > 0 && model.unpricedRecords >= model.records;
 }
 
@@ -141,6 +158,8 @@ export interface MergedUsage {
   readonly sessions: number;
   readonly providers: readonly ProviderTotals[];
   readonly models: readonly ModelTotals[];
+  /** Adds up to the same cost and tokens as `models`. */
+  readonly projects: readonly ProjectTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
   readonly costQuality: CostQuality;
@@ -294,6 +313,7 @@ function ownedContribution(
   sourceKey: (fingerprint: UsageSourceFingerprint) => string,
 ): {
   readonly buckets: readonly UsageBucket[];
+  readonly owns: (usage: Pick<UsageBucket, "provider" | "sourcePath">) => boolean;
   readonly sessionsByProvider: ReadonlyMap<UsageProviderKind, number>;
 } {
   const ownedProviders = new Set<UsageProviderKind>();
@@ -316,19 +336,20 @@ function ownedContribution(
       );
     }
   }
+  const owns = ({ provider, sourcePath }: Pick<UsageBucket, "provider" | "sourcePath">) =>
+    sourcePath === undefined
+      ? ownedProviders.has(provider)
+      : ownedSources.has(`${provider}\u0000${sourcePath}`);
   return {
     buckets: environment.summary.buckets.filter(
-      (bucket) =>
-        supplementalBuckets.has(bucket) ||
-        (bucket.sourcePath === undefined
-          ? ownedProviders.has(bucket.provider)
-          : ownedSources.has(`${bucket.provider}\u0000${bucket.sourcePath}`)),
+      (bucket) => supplementalBuckets.has(bucket) || owns(bucket),
     ),
+    owns,
     sessionsByProvider,
   };
 }
 
-function bucketTokens(bucket: UsageBucket): number {
+function bucketTokens(bucket: Pick<UsageBucket, "totals">): number {
   // reasoningTokens is a subset of outputTokens and must not be added again.
   return (
     bucket.totals.uncachedInputTokens +
@@ -430,6 +451,7 @@ const EMPTY_MERGED: MergedUsage = {
   sessions: 0,
   providers: [],
   models: [],
+  projects: [],
   daily: [],
   hourly: [],
   costQuality: {
@@ -445,6 +467,83 @@ const EMPTY_MERGED: MergedUsage = {
   contributingEnvironments: [],
   contractMismatches: [],
 };
+
+class ProjectSums {
+  readonly #sums = new Map<
+    string,
+    {
+      readonly project: (UsageProject & { readonly environment: EnvironmentUsage }) | null;
+      costUsd: number;
+      totalTokens: number;
+      records: number;
+      unpricedRecords: number;
+    }
+  >();
+
+  addEnvironment(
+    environment: EnvironmentUsage,
+    { buckets, owns }: Pick<ReturnType<typeof ownedContribution>, "buckets" | "owns">,
+  ): void {
+    const { projectTotals, projects = [] } = environment.summary;
+    // Project totals span the window, so cells kept from another scan have no project.
+    for (const bucket of buckets) {
+      if (projectTotals === undefined || !owns(bucket)) this.#add(null, bucket);
+    }
+    const byId = new Map(projects.map((project) => [project.projectId, project]));
+    for (const row of projectTotals ?? []) {
+      if (!owns(row)) continue;
+      const project = row.projectId === undefined ? undefined : byId.get(row.projectId);
+      this.#add(project === undefined ? null : { ...project, environment }, row);
+    }
+  }
+
+  #add(
+    project: (UsageProject & { readonly environment: EnvironmentUsage }) | null,
+    usage: Pick<UsageBucket, "totals" | "costUsd" | "records" | "unpricedRecords">,
+  ): void {
+    const key =
+      project === null ? "" : `${project.environment.environmentId}\u0000${project.projectId}`;
+    let sum = this.#sums.get(key);
+    if (sum === undefined) {
+      sum = { project, costUsd: 0, totalTokens: 0, records: 0, unpricedRecords: 0 };
+      this.#sums.set(key, sum);
+    }
+    sum.costUsd += usage.costUsd;
+    sum.totalTokens += bucketTokens(usage);
+    sum.records += usage.records;
+    sum.unpricedRecords += usage.unpricedRecords;
+  }
+
+  finish(costUsd: number, totalTokens: number): readonly ProjectTotals[] {
+    const environmentIds = new Set<EnvironmentId>();
+    const foldersByTitle = new Map<string, number>();
+    const titleKey = ({ environment, title }: { environment: EnvironmentUsage; title: string }) =>
+      `${environment.environmentId}\u0000${title}`;
+    for (const { project } of this.#sums.values()) {
+      if (project === null) continue;
+      environmentIds.add(project.environment.environmentId);
+      foldersByTitle.set(titleKey(project), (foldersByTitle.get(titleKey(project)) ?? 0) + 1);
+    }
+    return Array.from(this.#sums, ([key, { project, ...totals }]) => ({
+      ...totals,
+      key,
+      title: project === null ? null : project.title.trim() || project.workspaceRoot,
+      detail:
+        project === null
+          ? null
+          : [
+              environmentIds.size > 1 ? project.environment.label : "",
+              (foldersByTitle.get(titleKey(project)) ?? 0) > 1 ? project.workspaceRoot : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") || null,
+      costShare: costUsd === 0 ? 0 : totals.costUsd / costUsd,
+      tokenShare: totalTokens === 0 ? 0 : totals.totalTokens / totalTokens,
+    }))
+      .filter((project) => project.records > 0)
+      .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens);
+  }
+}
 
 export function mergeUsage(
   environments: readonly EnvironmentUsage[],
@@ -532,9 +631,10 @@ export function mergeUsage(
     }
   >();
   const contributingEnvironments: EnvironmentId[] = [];
+  const projectSums = new ProjectSums();
 
   for (const environment of current) {
-    const { buckets, sessionsByProvider } = ownedContribution(
+    const { buckets, owns, sessionsByProvider } = ownedContribution(
       environment,
       ownerScanByFingerprint,
       supplementalBucketsByEnvironment.get(environment.environmentId) ?? new Set(),
@@ -542,6 +642,7 @@ export function mergeUsage(
       sourceKey,
     );
     if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
+    projectSums.addEnvironment(environment, { buckets, owns });
 
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
@@ -713,6 +814,7 @@ export function mergeUsage(
     sessions,
     providers,
     models,
+    projects: projectSums.finish(costUsd, totalTokens),
     daily,
     hourly,
     costQuality: {

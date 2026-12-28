@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   USAGE_CONTRACT_VERSION,
   USAGE_MERGE_COMPATIBLE_SINCE,
@@ -128,6 +128,44 @@ describe("mergeUsage", () => {
     expect(merged.sessions).toBe(1);
     expect(merged.duplicateSources).toHaveLength(1);
     expect(merged.contributingEnvironments).toEqual(["env-a"]);
+  });
+
+  it("keeps project rows adding up to the total across shared folders and older servers", () => {
+    const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
+    const { totals } = bucket();
+    const row = {
+      provider: shared.provider,
+      sourcePath: shared.homePath,
+      totals,
+      unpricedRecords: 0,
+    };
+    const app = ProjectId.make("app");
+    const withProjects = () => ({
+      ...summary([bucket({ sourcePath: shared.homePath })], [shared]),
+      projectTotals: [
+        { ...row, projectId: app, costUsd: 7, records: 3 },
+        { ...row, costUsd: 3, records: 2 },
+      ],
+      projects: [{ projectId: app, title: "App", workspaceRoot: "/repo/app" }],
+    });
+    const older = summary(
+      [bucket({ costUsd: 2 })],
+      [{ provider: "claude", hostId: "linux", homePath: "/home/theo/.claude" }],
+    );
+    const merged = mergeUsage(
+      [
+        environment("env-a", withProjects()),
+        environment("env-b", withProjects()),
+        environment("env-c", older),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.costUsd).toBe(12);
+    expect(merged.projects.map(({ title, costUsd }) => ({ title, costUsd }))).toEqual([
+      { title: "App", costUsd: 7 },
+      { title: null, costUsd: 5 },
+    ]);
   });
 
   it("drops only the duplicated provider, keeping the environment's other one", () => {

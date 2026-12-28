@@ -1,10 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- pure aggregation that formats record timestamps with Date and Intl; it never reads the current time
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   UsageBucket,
   UsageCategoryCost,
   UsageDay,
   UsageModelFilter,
   UsageModelSelector,
+  UsageProjectTotals,
   UsageResolution,
   UsageTokenTotals,
 } from "@t3tools/contracts/usage";
@@ -115,6 +117,26 @@ interface MutableBucket {
   sessions: Set<string>;
 }
 
+/** Undefined when no project claims the usage, null when more than one does. */
+export type ClaimedProject = ProjectId | null | undefined;
+
+export function joinProjectClaims(a: ClaimedProject, b: ClaimedProject): ClaimedProject {
+  if (a === undefined) return b;
+  return b === undefined || a === b ? a : null;
+}
+
+type ProjectUsage = Pick<UsageProjectTotals, "totals" | "costUsd" | "records" | "unpricedRecords">;
+
+interface MutableProjectTotals {
+  readonly projectId: ProjectId | null;
+  readonly provider: UsageRecord["provider"];
+  readonly source: string;
+  readonly totals: MutableBucket["totals"];
+  costUsd: number;
+  records: number;
+  unpricedRecords: number;
+}
+
 export interface AggregateOptions {
   readonly timeZone: string;
   readonly sinceDay: string;
@@ -131,6 +153,11 @@ export interface AggregateOptions {
   readonly t3Sessions?: ReadonlySet<string>;
   /** Ids derived from what T3 Code stores. They count only for their own provider's records. */
   readonly t3ProviderSessions?: ReadonlyMap<UsageRecord["provider"], ReadonlySet<string>>;
+  /** When present, usage also totals per project. */
+  readonly projectOfSession?: (
+    provider: UsageRecord["provider"],
+    sessionId: string,
+  ) => ClaimedProject;
 }
 
 export function usageTimestampFilter(
@@ -349,7 +376,7 @@ function accumulateRecord(
   record: UsageRecord,
   rates: RateTable,
   priceOverrides?: RateTable,
-): void {
+): ProjectUsage {
   const priced = priceUsageWithCacheSavings(rates, record, priceOverrides);
 
   const totals = bucket.totals;
@@ -389,10 +416,17 @@ function accumulateRecord(
       record.totals.outputTokens;
   }
   if (priced.costSource === "providerReported") bucket.providerReportedRecords += 1;
+  return {
+    totals: record.totals,
+    costUsd: priced.costUsd,
+    records: 1,
+    unpricedRecords: priced.costSource === "unpriced" ? 1 : 0,
+  };
 }
 
 export interface AggregateResult {
   readonly buckets: readonly UsageBucket[];
+  readonly projectTotals?: readonly UsageProjectTotals[];
 }
 
 /**
@@ -475,11 +509,14 @@ interface Contribution {
   readonly bucket: MutableBucket | null;
   /** A fork copies records under its own session, so any copy T3 Code ran counts for all. */
   ranByT3: boolean;
+  readonly source: string;
+  project: ClaimedProject;
 }
 
 /** Deduplicates across the whole scan; Claude copies records into resumed/forked transcripts. */
 export class UsageAggregator {
   readonly #buckets = new Map<string, MutableBucket>();
+  readonly #projects = new Map<string, MutableProjectTotals>();
   readonly #seen = new Map<string, Contribution>();
   readonly #toDay: (timestampMs: number) => string | null;
   readonly #hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null;
@@ -512,11 +549,12 @@ export class UsageAggregator {
   add(input: UsageRecord, sourcePath?: string, sessionId = input.sessionId): boolean {
     if (!keepsUsageRecord(this.#options.modelFilter, input)) return false;
     const record = this.#mapModel(input);
+    const source = sourcePath ?? "";
     if (record.dedupeKey !== null) {
       const held = this.#seen.get(record.dedupeKey);
       if (held !== undefined) {
         if (held.bucket !== null) {
-          held.ranByT3 ||= this.#ranByT3(record.provider, sessionId);
+          this.#claimCopy(held, sessionId);
           held.record =
             record.provider === "grok"
               ? smallestGrokCopy(held.record, record)
@@ -526,26 +564,32 @@ export class UsageAggregator {
       }
     }
 
-    const bucket = this.#placeInWindow(record, sourcePath ?? "");
+    const bucket = this.#placeInWindow(record, source);
+    const ranByT3 = this.#ranByT3(record.provider, sessionId);
+    const project = this.#options.projectOfSession?.(record.provider, sessionId);
     if (record.dedupeKey !== null) {
-      this.#seen.set(record.dedupeKey, {
-        record,
-        bucket,
-        ranByT3: this.#ranByT3(record.provider, sessionId),
-      });
+      this.#seen.set(record.dedupeKey, { record, bucket, ranByT3, source, project });
     }
     if (bucket === null) return false;
     // Keyed usage is counted in finish(), once all its copies are merged.
-    if (record.dedupeKey === null)
-      this.#accumulate(bucket, record, this.#ranByT3(record.provider, sessionId));
+    if (record.dedupeKey === null) this.#accumulate(bucket, { record, ranByT3, source, project });
     if (sessionId.length > 0) bucket.sessions.add(sessionId);
     return true;
   }
 
-  /** Another session has this same record. It adds no usage, but T3 Code may have run that one. */
+  /** Another session has this same record. It adds no usage, but may say who ran it, and for which project. */
   addCopy(dedupeKey: string, sessionId: string): void {
     const held = this.#seen.get(dedupeKey);
-    if (held !== undefined) held.ranByT3 ||= this.#ranByT3(held.record.provider, sessionId);
+    if (held !== undefined) this.#claimCopy(held, sessionId);
+  }
+
+  #claimCopy(held: Contribution, sessionId: string): void {
+    const { provider } = held.record;
+    held.ranByT3 ||= this.#ranByT3(provider, sessionId);
+    held.project = joinProjectClaims(
+      held.project,
+      this.#options.projectOfSession?.(provider, sessionId),
+    );
   }
 
   addPreAggregated(entry: PreAggregatedDayBucket, sourcePath?: string): boolean {
@@ -556,7 +600,8 @@ export class UsageAggregator {
     ) {
       return false;
     }
-    const bucket = this.#bucketFor(entry.day, -1, entry.provider, entry.model, sourcePath ?? "");
+    const source = sourcePath ?? "";
+    const bucket = this.#bucketFor(entry.day, -1, entry.provider, entry.model, source);
     const totals = bucket.totals;
     totals.uncachedInputTokens += entry.totals.uncachedInputTokens;
     totals.cachedInputTokens += entry.totals.cachedInputTokens;
@@ -590,7 +635,15 @@ export class UsageAggregator {
     bucket.unpricedRecords += entry.unpricedRecords;
     bucket.unpricedTokens += entry.unpricedTokens;
     bucket.providerReportedRecords += entry.providerReportedRecords;
-    for (const sessionId of entry.sessionIds) bucket.sessions.add(sessionId);
+    let project: ClaimedProject;
+    for (const sessionId of entry.sessionIds) {
+      bucket.sessions.add(sessionId);
+      project = joinProjectClaims(
+        project,
+        this.#options.projectOfSession?.(entry.provider, sessionId),
+      );
+    }
+    this.#addToProject(project, entry.provider, source, entry);
     return true;
   }
 
@@ -627,10 +680,46 @@ export class UsageAggregator {
     );
   }
 
-  #accumulate(bucket: MutableBucket, record: UsageRecord, ranByT3: boolean): void {
-    const before = bucket.costUsd;
-    accumulateRecord(bucket, record, this.#options.rates, this.#options.priceOverrides);
-    if (ranByT3) bucket.t3CostUsd += bucket.costUsd - before;
+  #accumulate(
+    bucket: MutableBucket,
+    { record, ranByT3, source, project }: Omit<Contribution, "bucket">,
+  ): void {
+    const { rates, priceOverrides } = this.#options;
+    const usage = accumulateRecord(bucket, record, rates, priceOverrides);
+    if (ranByT3) bucket.t3CostUsd += usage.costUsd;
+    this.#addToProject(project, record.provider, source, usage);
+  }
+
+  #addToProject(
+    project: ClaimedProject,
+    provider: UsageRecord["provider"],
+    source: string,
+    usage: ProjectUsage,
+  ): void {
+    if (this.#options.projectOfSession === undefined) return;
+    const projectId = project ?? null;
+    const key = `${projectId ?? ""}\u0000${provider}\u0000${source}`;
+    let sum = this.#projects.get(key);
+    if (sum === undefined) {
+      sum = {
+        projectId,
+        provider,
+        source,
+        totals: { ...EMPTY_TOTALS },
+        costUsd: 0,
+        records: 0,
+        unpricedRecords: 0,
+      };
+      this.#projects.set(key, sum);
+    }
+    sum.totals.uncachedInputTokens += usage.totals.uncachedInputTokens;
+    sum.totals.cachedInputTokens += usage.totals.cachedInputTokens;
+    sum.totals.cacheCreationTokens += usage.totals.cacheCreationTokens;
+    sum.totals.outputTokens += usage.totals.outputTokens;
+    sum.totals.reasoningTokens += usage.totals.reasoningTokens;
+    sum.costUsd += usage.costUsd;
+    sum.records += usage.records;
+    sum.unpricedRecords += usage.unpricedRecords;
   }
 
   // Aliases use the target's rate. Only an unpriced target goes through the provider's own rate naming.
@@ -693,8 +782,8 @@ export class UsageAggregator {
   }
 
   finish(): AggregateResult {
-    for (const { record, bucket, ranByT3 } of this.#seen.values()) {
-      if (bucket !== null) this.#accumulate(bucket, record, ranByT3);
+    for (const held of this.#seen.values()) {
+      if (held.bucket !== null) this.#accumulate(held.bucket, held);
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
@@ -750,8 +839,14 @@ export class UsageAggregator {
         a.model.localeCompare(b.model),
     );
 
+    if (this.#options.projectOfSession === undefined) return { buckets };
     return {
       buckets,
+      projectTotals: Array.from(this.#projects.values(), ({ projectId, source, ...usage }) => ({
+        ...usage,
+        ...(projectId === null ? {} : { projectId }),
+        ...(source === "" ? {} : { sourcePath: source }),
+      })),
     };
   }
 }

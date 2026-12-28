@@ -46,6 +46,9 @@ export function withoutUsageProviders<E extends { readonly summary: UsageSummary
             sources: environment.summary.sources.filter(
               (source) => !hiddenProviders.has(source.fingerprint.provider),
             ),
+            projectTotals: environment.summary.projectTotals?.filter(
+              (row) => !hiddenProviders.has(row.provider),
+            ),
           },
         },
   );

@@ -4,6 +4,7 @@ import {
   ForwardCompatibleArray,
   NonBlankString,
   NonNegativeInt,
+  ProjectId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -82,6 +83,26 @@ export const UsageBucket = Schema.Struct({
   sessions: NonNegativeInt,
 });
 export type UsageBucket = typeof UsageBucket.Type;
+
+/** Window-wide usage of one project in one source. Buckets stay unsplit so older clients merge them unchanged. */
+export const UsageProjectTotals = Schema.Struct({
+  /** Absent for usage that no single project claims, such as sessions run in a terminal. */
+  projectId: Schema.optional(ProjectId),
+  provider: UsageProviderKind,
+  sourcePath: Schema.optional(NonBlankString),
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  records: NonNegativeInt,
+  unpricedRecords: NonNegativeInt,
+});
+export type UsageProjectTotals = typeof UsageProjectTotals.Type;
+
+export const UsageProject = Schema.Struct({
+  projectId: ProjectId,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+});
+export type UsageProject = typeof UsageProject.Type;
 
 export const UsageSourceFingerprint = Schema.Struct({
   hostId: TrimmedNonEmptyString,
@@ -185,6 +206,10 @@ export const UsageSummary = Schema.Struct({
   scanDurationMs: NonNegativeInt,
   /** The filter the server applied; absent means unfiltered, including servers that predate filters. */
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Absent when the server predates projects or could not read them; `buckets` never depend on it. */
+  projectTotals: Schema.optional(ForwardCompatibleArray(UsageProjectTotals)),
+  /** The projects named in `projectTotals`, deleted ones included. */
+  projects: Schema.optional(ForwardCompatibleArray(UsageProject)),
   /** Absent from servers that read every provider without asking. */
   accessRequests: Schema.optional(ForwardCompatibleArray(UsageAccessRequest)),
   /** Content digest of this summary's bucket payload for conditional `ifRevision` re-reads. */

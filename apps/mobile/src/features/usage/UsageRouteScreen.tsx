@@ -497,6 +497,17 @@ function UsageScreen(props: {
                             </View>
                           </SettingsSection>
                         ) : null}
+                        {merged.projects.length > 0 ? (
+                          <SettingsSection title={gt`By project`}>
+                            <View className="p-4">
+                              <UsageRows
+                                entries={merged.projects}
+                                metric={metric}
+                                columns={wide ? 2 : 1}
+                              />
+                            </View>
+                          </SettingsSection>
+                        ) : null}
                       </UsageUpdating>
                     </>
                   )}
@@ -676,7 +687,7 @@ function UsageRows({
   metric,
   columns = 1,
 }: {
-  readonly entries: MergedUsage["providers"] | MergedUsage["models"];
+  readonly entries: MergedUsage["providers"] | MergedUsage["models"] | MergedUsage["projects"];
   readonly metric: UsageChartMetric;
   readonly columns?: 1 | 2;
 }) {
@@ -695,9 +706,9 @@ function UsageRows({
   return (
     <View className="flex-row flex-wrap gap-y-4">
       {ordered.map((entry, index) => {
-        const { provider } = entry;
-        const model = "model" in entry;
-        const unpriced = model && isModelCostUnknown(entry);
+        const provider = "provider" in entry ? entry.provider : null;
+        const legend = "sessions" in entry ? colors[entry.provider] : null;
+        const unpriced = "unpricedRecords" in entry && isModelCostUnknown(entry);
         const amount = unpriced
           ? gt({ context: "model with no known price" })`Unpriced`
           : formatUsd(entry.costUsd, locale);
@@ -706,8 +717,16 @@ function UsageRows({
           cost && unpriced
             ? null
             : formatPercent(cost ? entry.costShare : entry.tokenShare, undefined, locale);
-        const name = model ? entry.model : PROVIDER_LABEL[provider];
-        const detail = model ? PROVIDER_LABEL[provider] : sessionLabel(entry.sessions, locale, m);
+        const [key, name, detail] =
+          "model" in entry
+            ? [`${entry.provider}:${entry.model}`, entry.model, PROVIDER_LABEL[entry.provider]]
+            : "sessions" in entry
+              ? [
+                  entry.provider,
+                  PROVIDER_LABEL[entry.provider],
+                  sessionLabel(entry.sessions, locale, m),
+                ]
+              : [entry.key, entry.title ?? gt`Unattributed`, entry.detail];
         const spokenTokens = tokenLabel(
           entry.totalTokens,
           formatCount(entry.totalTokens, locale),
@@ -715,7 +734,7 @@ function UsageRows({
         );
         return (
           <View
-            key={model ? `${provider}:${entry.model}` : provider}
+            key={key}
             accessible
             accessibilityLabel={[
               name,
@@ -731,17 +750,16 @@ function UsageRows({
               columns === 1 ? "w-full" : index % 2 === 0 ? "w-1/2 pr-4" : "w-1/2 pl-4",
             )}
           >
-            <ProviderIcon provider={provider === "claude" ? "claudeAgent" : provider} size={20} />
+            {provider === null ? null : (
+              <ProviderIcon provider={provider === "claude" ? "claudeAgent" : provider} size={20} />
+            )}
             <View className="min-w-0 flex-1 gap-0.5">
               <Text className="text-base font-t3-medium text-foreground" numberOfLines={2}>
                 {name}
               </Text>
               <View className="flex-row items-center gap-1.5">
-                {model ? null : (
-                  <View
-                    className="size-2 rounded-full"
-                    style={{ backgroundColor: colors[provider] }}
-                  />
+                {legend === null ? null : (
+                  <View className="size-2 rounded-full" style={{ backgroundColor: legend }} />
                 )}
                 <Text className="shrink text-sm tabular-nums text-foreground-muted">
                   {[share, detail].filter(Boolean).join(" · ")}

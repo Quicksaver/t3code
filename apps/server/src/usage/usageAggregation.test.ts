@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import {
   makeUsageDayFormatter,
@@ -264,4 +265,40 @@ it("counts a forked session's shared usage once, as T3 Code's when it ran either
   const [bucket] = aggregator.finish().buckets;
   expect(bucket?.records).toBe(2);
   expect(bucket?.t3CostUsd).toBeCloseTo(bucket!.costUsd / 2);
+});
+
+it("splits usage by project without losing any, and leaves disputed usage unclaimed", () => {
+  const app = ProjectId.make("app");
+  const projects = new Map([
+    ["app", app],
+    ["app-fork", app],
+    ["site", ProjectId.make("site")],
+  ]);
+  const options = { timeZone: "UTC", sinceDay: "2026-08-01", untilDay: "2026-08-31", rates };
+  const aggregator = new UsageAggregator({
+    ...options,
+    projectOfSession: (_provider, sessionId) => projects.get(sessionId),
+  });
+  for (const [dedupeKey, ...sessions] of [
+    ["forked-from-terminal", "terminal", "app"],
+    ["forked-in-app", "app", "app-fork"],
+    ["disputed", "app", "site", "app"],
+    ["terminal-only", "terminal"],
+  ] as const) {
+    for (const sessionId of sessions) aggregator.add(record({ sessionId, dedupeKey }));
+  }
+  const file = preAggregateFileRecords([record({ sessionId: "site" })], options);
+  for (const entry of file.buckets) aggregator.addPreAggregated(entry);
+
+  const { buckets, projectTotals = [] } = aggregator.finish();
+  expect(
+    projectTotals.map(({ projectId, records }) => [projectId ?? null, records]).toSorted(),
+  ).toEqual([
+    [null, 2],
+    ["app", 2],
+    ["site", 1],
+  ]);
+  const cost = (rows: readonly { readonly costUsd: number }[]) =>
+    rows.reduce((sum, { costUsd }) => sum + costUsd, 0);
+  expect(cost(projectTotals)).toBeCloseTo(cost(buckets));
 });

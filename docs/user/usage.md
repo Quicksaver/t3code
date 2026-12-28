@@ -2,6 +2,8 @@
 
 Open **Usage** (`mod+u`) and enable **Show in Usage** for each provider you want scanned under **Settings → Providers**. This allows reading local history and, for some providers, sign-in data. Costs estimate API prices and can differ from your bill. `/wrapped` shows your year.
 
+On web and desktop, select **Breakdown → Project**. On mobile, open **By project**. Usage follows the T3 Code project that ran each session, including its worktrees and subagents. **Unattributed** includes sessions without a single matching project and usage from older servers.
+
 Scanned history defaults to 92 days. Change `usageHistoryRetentionDays` in `userdata/settings.json`. Views cover up to 90 days.
 
 ## Read usage from the CLI
@@ -15,6 +17,8 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 ```
 
 `limits` reads cached quotas, counts duplicate accounts once, and reports remaining percentages, reset times, and when each account was checked. HTTP quotas appear under `quotaSources`. Check `notices` for failed readings. The command never refreshes providers or spends reset credits.
+
+`tokens` and `cost` include `projectTotals` for the whole period and project names in `projects`. Rows without a `projectId` are unattributed.
 
 Dates are inclusive UTC. Check `unpricedRecords` for missing prices and `accessRequests` for providers awaiting permission.
 
