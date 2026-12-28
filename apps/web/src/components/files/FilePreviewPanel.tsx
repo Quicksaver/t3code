@@ -192,6 +192,7 @@ import {
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
 interface FilePreviewPanelProps {
+  surfaceCwd?: string | undefined;
   environmentId: EnvironmentId;
   cwd: string;
   projectName: string;
@@ -218,7 +219,7 @@ interface FilePreviewPanelProps {
   onNavigateFolder: (relativePath: string, folderTrail: string, keepSource: boolean) => void;
   /** Retained descendant breadcrumb path after navigating up; see navigateFolder. */
   folderTrail: string | undefined;
-  onPendingChange: (relativePath: string, pending: boolean) => void;
+  onPendingChange: (relativePath: string, pending: boolean, surfaceCwd?: string) => void;
   selectedFilePending: boolean;
   workspaceMutationId: string | null;
 }
@@ -1699,6 +1700,7 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
 }
 
 function FilePreviewPanelContent({
+  surfaceCwd,
   environmentId,
   cwd,
   projectName,
@@ -1723,10 +1725,15 @@ function FilePreviewPanelContent({
   selectedFilePending,
   workspaceMutationId,
 }: FilePreviewPanelProps) {
-  const handlePendingChange = useStableCallback((path: string, pending: boolean) => {
-    if (pending) useRightPanelStore.getState().keepFile(threadRef, path);
-    onPendingChange(path, pending);
-  });
+  const reportPendingChange = useStableCallback(
+    (path: string, pending: boolean, fileCwd: string | undefined) => {
+      if (pending) useRightPanelStore.getState().keepFile(threadRef, path, fileCwd);
+      onPendingChange(path, pending, fileCwd);
+    },
+  );
+  // A save can settle after the panel moves to another checkout, so it reports under its own.
+  const handlePendingChange = (path: string, pending: boolean) =>
+    reportPendingChange(path, pending, surfaceCwd);
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
@@ -2196,7 +2203,7 @@ function FilePreviewPanelContent({
                   } else if (!dialog) {
                     useRightPanelStore
                       .getState()
-                      .settleFileReveal(threadRef, requestedPath, revealRequestId);
+                      .settleFileReveal(threadRef, requestedPath, revealRequestId, surfaceCwd);
                   }
                 }
               }}

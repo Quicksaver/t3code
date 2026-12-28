@@ -325,12 +325,16 @@ export const make = Effect.gen(function* () {
       },
       (effect, input) => effect.pipe(mapError("resolveRemoteWebHost", input.cwd)),
     ),
+    getCommitAvatarUrl: Effect.fn("BitbucketDataCenterSourceControlProvider.getCommitAvatarUrl")(
+      () => Effect.succeed(null),
+    ),
     listChangeRequests: Effect.fn("BitbucketDataCenterSourceControlProvider.listChangeRequests")(
       function* (input) {
         const target = yield* resolveRepository(input);
         const selector = SourceControlProvider.sourceControlRefFromInput(input);
         const source = yield* sourceRepository(target, selector);
         if (source === null) return [];
+        const branch = SourceControlProvider.sourceBranch(input);
         // Only the repository that holds the branch can be asked for its pull requests.
         const { items } = yield* api.page(
           {
@@ -338,8 +342,9 @@ export const make = Effect.gen(function* () {
             path: `${repositoryPath(source)}/pull-requests`,
             query: {
               state: STATE[input.state],
-              direction: "OUTGOING",
-              at: `refs/heads/${SourceControlProvider.sourceBranch(input)}`,
+              ...(branch === undefined
+                ? {}
+                : { direction: "OUTGOING", at: `refs/heads/${branch}` }),
               limit: 100,
             },
           },
@@ -352,7 +357,13 @@ export const make = Effect.gen(function* () {
           .map(toSourceControlChangeRequest);
       },
       (effect, input) =>
-        effect.pipe(mapError("listChangeRequests", input.cwd, { reference: input.headSelector })),
+        effect.pipe(
+          mapError(
+            "listChangeRequests",
+            input.cwd,
+            input.headSelector === undefined ? {} : { reference: input.headSelector },
+          ),
+        ),
     ),
     getChangeRequest: Effect.fn("BitbucketDataCenterSourceControlProvider.getChangeRequest")(
       function (input) {

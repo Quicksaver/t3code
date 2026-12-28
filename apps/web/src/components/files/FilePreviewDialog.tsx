@@ -17,6 +17,7 @@ import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
 import { isMacPlatform } from "../../lib/utils";
 import {
+  fileSurfaceId,
   nextFileRevealRequestId,
   rightPanelHostRef,
   useRightPanelStore,
@@ -165,7 +166,7 @@ export function FilePreviewDialogHost(props: {
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
-  readonly onPendingChange: (relativePath: string, pending: boolean) => void;
+  readonly onPendingChange: (relativePath: string, pending: boolean, surfaceCwd?: string) => void;
   readonly workspaceMutationId: string | null;
 }) {
   const { threadRef, workspaceRoot, projectName } = props;
@@ -251,7 +252,9 @@ export function FilePreviewDialogHost(props: {
                   onNavigateFolder={(path) => openPanelFile(path || ".")}
                   folderTrail={undefined}
                   onPendingChange={props.onPendingChange}
-                  selectedFilePending={props.pendingSurfaceIds.has(`file:${file.relativePath}`)}
+                  selectedFilePending={props.pendingSurfaceIds.has(
+                    fileSurfaceId(file.relativePath),
+                  )}
                   workspaceMutationId={props.workspaceMutationId}
                 />
               </Suspense>

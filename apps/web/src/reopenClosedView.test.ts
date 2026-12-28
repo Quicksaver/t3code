@@ -14,6 +14,7 @@ import {
   showPanelOnPage,
   type ThreadRightPanelState,
   useRightPanelStore,
+  fileSurfaceId,
 } from "./rightPanelStore";
 
 const threadRef = {
@@ -48,14 +49,14 @@ describe("reopenClosedView", () => {
       if (folderTrail === undefined) panels.openFile(threadRef, relativePath, line ?? undefined);
       else {
         panels.openFile(threadRef, folderTrail);
-        panels.navigateFolder(threadRef, `file:${folderTrail}`, relativePath, folderTrail);
+        panels.navigateFolder(threadRef, fileSurfaceId(folderTrail), relativePath, folderTrail);
       }
       const expected =
         relativePath === ""
           ? { kind: "files", id: "files", folderTrail }
           : {
               kind: "file",
-              id: `file:${relativePath}`,
+              id: fileSurfaceId(relativePath),
               relativePath,
               revealLine: line,
               revealRequestId: expect.any(Number),

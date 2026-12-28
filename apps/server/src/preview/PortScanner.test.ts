@@ -18,26 +18,13 @@ import { expect, vi } from "vite-plus/test";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as FfiRs from "ffi-rs";
 
-import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as MacProcessEnvironment from "../process/macProcessEnvironment.ts";
+import { backgroundPolicyTestLayer } from "../../testkit/BackgroundPolicyFixtures.ts";
 import * as WindowsProcessEnvironment from "../process/windowsProcessEnvironment.ts";
 import * as WindowsProcessNames from "../process/windowsProcessNames.ts";
 import * as WindowsTcpListeners from "../process/windowsTcpListeners.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "./PortScanner.ts";
-
-const makeBackgroundPolicy = (shouldRunOpportunisticWork: Effect.Effect<boolean>) =>
-  Layer.succeed(
-    BackgroundPolicy.BackgroundPolicy,
-    BackgroundPolicy.BackgroundPolicy.of({
-      reportClientActivity: () => Effect.void,
-      removeRpcClient: () => Effect.void,
-      snapshot: Effect.die("unused in PortScanner tests"),
-      shouldRunScopeWork: () => shouldRunOpportunisticWork,
-      shouldRunOpportunisticWork,
-      shouldRunHostWork: shouldRunOpportunisticWork,
-    }),
-  );
 
 const makeMissingSignal = () =>
   vi.fn((_pgid: number, _signal: "SIGTERM" | "SIGKILL") => {
@@ -75,7 +62,7 @@ const lsofNotInstalled = Effect.succeed<ProcessRunner.ProcessRunOutput>({
 
 const layerNoProc = FileSystem.layerNoop({});
 
-const layerForeground = makeBackgroundPolicy(Effect.succeed(true));
+const layerForeground = backgroundPolicyTestLayer();
 
 const layerScanner = PortScanner.layer.pipe(Layer.provide(layerForeground));
 
@@ -121,7 +108,7 @@ const layerLsofScanner = (input: {
   readonly pid: () => number;
   readonly fetch: typeof globalThis.fetch;
   readonly stdout?: () => string;
-  readonly backgroundPolicy?: Layer.Layer<BackgroundPolicy.BackgroundPolicy>;
+  readonly backgroundPolicy?: typeof layerForeground;
 }) =>
   PortScanner.layer.pipe(
     Layer.provide(
@@ -195,7 +182,9 @@ effectIt.effect("skips scans while no client is subscribed or in the foreground"
       lsofRuns += 1;
       return `p1234\ncnode\nn*:${LSOF_TEST_PORT}\n`;
     },
-    backgroundPolicy: makeBackgroundPolicy(Effect.sync(() => foreground)),
+    backgroundPolicy: backgroundPolicyTestLayer({
+      shouldRunOpportunisticWork: Effect.sync(() => foreground),
+    }),
   });
 
   return Effect.gen(function* () {

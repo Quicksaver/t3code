@@ -20,6 +20,23 @@ const COLLISION_PADDING = 5;
 const TooltipProvider = TooltipPrimitive.Provider;
 
 export type TooltipVariant = "default" | "glass" | "code" | "path";
+type TooltipProps<Payload> = TooltipPrimitive.Root.Props<Payload> & {
+  preserveOnNestedTriggerHover?: boolean;
+};
+
+function hasHoveredNestedTooltipTrigger(parentTrigger: Element | null, target: EventTarget | null) {
+  if (!parentTrigger) return false;
+  if (!target || typeof (target as Element).closest !== "function") {
+    return parentTrigger.querySelector('[data-slot="tooltip-trigger"]:hover') !== null;
+  }
+  const nestedTrigger = (target as Element).closest<HTMLElement>('[data-slot="tooltip-trigger"]');
+  return (
+    nestedTrigger !== null &&
+    nestedTrigger !== parentTrigger &&
+    parentTrigger.contains(nestedTrigger) &&
+    nestedTrigger.matches(":hover")
+  );
+}
 
 type TooltipActionsRef = RefObject<TooltipPrimitive.Root.Actions | null>;
 
@@ -86,7 +103,10 @@ function TooltipScrollDismissArea({
   );
 }
 
-function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+function Tooltip<Payload>({
+  preserveOnNestedTriggerHover = false,
+  ...props
+}: TooltipProps<Payload>) {
   const tracker = useTooltipScrollTracker();
   const localActionsRef = useRef<TooltipPrimitive.Root.Actions | null>(null);
   const actionsRef = props.actionsRef ?? localActionsRef;
@@ -102,6 +122,14 @@ function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
           {...props}
           actionsRef={tracker ? actionsRef : props.actionsRef}
           onOpenChange={(open, details) => {
+            if (
+              !open &&
+              preserveOnNestedTriggerHover &&
+              hasHoveredNestedTooltipTrigger(describedTrigger, details.event.target)
+            ) {
+              details.cancel();
+              return;
+            }
             props.onOpenChange?.(open, details);
             if (details.isCanceled) return;
             setDescribedTrigger(open ? (details.trigger ?? null) : null);
@@ -273,4 +301,5 @@ export {
   setAriaDescribedBy,
   useTooltipHoldPositionOnExit,
   useTooltipScrollTracker,
+  hasHoveredNestedTooltipTrigger,
 };
