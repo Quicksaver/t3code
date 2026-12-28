@@ -30,14 +30,19 @@ export function breakdownHourLabel(
     : label(hourStart);
 }
 
-export function sortModelsByTokens(models: readonly ModelTotals[]) {
-  return models.toSorted(
+type RankedTotals = Pick<
+  ModelTotals,
+  "costUsd" | "totalTokens" | "costShare" | "tokenShare" | "records" | "unpricedRecords"
+>;
+
+export function sortByTokens<Totals extends RankedTotals>(entries: readonly Totals[]) {
+  return entries.toSorted(
     (left, right) => right.totalTokens - left.totalTokens || right.costUsd - left.costUsd,
   );
 }
 
-/** Unknown cost yields null cost share; unpriced models still have token shares. */
-export function modelShare(model: ModelTotals, metric: "cost" | "tokens"): number | null {
+/** Unknown cost yields null cost share; unpriced usage still has token shares. */
+export function usageShare(model: RankedTotals, metric: "cost" | "tokens"): number | null {
   if (metric === "tokens") return model.tokenShare;
   return isModelCostUnknown(model) ? null : model.costShare;
 }

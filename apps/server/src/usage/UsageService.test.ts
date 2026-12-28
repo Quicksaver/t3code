@@ -14,7 +14,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -4309,80 +4309,121 @@ describe("UsageService", () => {
       }),
   );
 
-  it.effect("counts a Pi session as T3 Code's by its stored file, for Pi's records only", () =>
-    Effect.gen(function* () {
-      const { home, settings, transcript } = yield* setup;
-      const dir = NodePath.join(home, "pi", "sessions", "project");
-      const file = (id: string) => NodePath.join(dir, `2026-08-01T09-00-00-000Z_${id}.jsonl`);
-      yield* Effect.promise(async () => {
-        await NodeFSP.mkdir(dir, { recursive: true });
-        await NodeFSP.writeFile(transcript, claudeLine(1, 5, "claude-fable-5", "ran-by-t3"));
-        for (const id of ["ran-by-t3", "left-by-t3", "ran-in-terminal"]) {
-          await NodeFSP.writeFile(
-            file(id),
-            [
-              { type: "session", id },
-              {
-                type: "message",
-                id: `entry-${id}`,
-                timestamp: "2026-08-01T10:00:00Z",
-                message: {
-                  role: "assistant",
-                  provider: "openai",
-                  model: "gpt-test",
-                  usage: { input: 100, output: 20, cost: { total: 1.5 } },
+  it.effect(
+    "links a Pi session to T3 Code and its project by its stored file, for Pi's records only",
+    () =>
+      Effect.gen(function* () {
+        const { home, settings, transcript } = yield* setup;
+        const dir = NodePath.join(home, "pi", "sessions", "project");
+        const file = (id: string) => NodePath.join(dir, `2026-08-01T09-00-00-000Z_${id}.jsonl`);
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(dir, { recursive: true });
+          await NodeFSP.writeFile(transcript, claudeLine(1, 5, "claude-fable-5", "ran-by-t3"));
+          for (const id of ["ran-by-t3", "left-by-t3", "ran-in-terminal"]) {
+            await NodeFSP.writeFile(
+              file(id),
+              [
+                { type: "session", id },
+                {
+                  type: "message",
+                  id: `entry-${id}`,
+                  timestamp: "2026-08-01T10:00:00Z",
+                  message: {
+                    role: "assistant",
+                    provider: "openai",
+                    model: "gpt-test",
+                    usage: { input: 100, output: 20, cost: { total: 1.5 } },
+                  },
                 },
-              },
-            ]
-              .map((entry) => `${encodeUnknownJsonString(entry)}\n`)
-              .join(""),
-          );
-        }
-      });
-      yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const thread = (id: string) =>
-          encodeUnknownJsonString({ nativeThreadRef: { nativeId: file(id) } });
-        yield* sql`
+              ]
+                .map((entry) => `${encodeUnknownJsonString(entry)}\n`)
+                .join(""),
+            );
+          }
+        });
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const thread = (id: string) =>
+            encodeUnknownJsonString({ nativeThreadRef: { nativeId: file(id) } });
+          yield* sql`
           INSERT INTO orchestration_v2_projection_provider_threads
             (provider_thread_id, thread_id, provider, driver, status, updated_at, payload_json)
           VALUES
             ('pi-thread', 'thread', 'my-pi', 'pi', 'idle', '2026-08-01T10:00:00Z', ${thread("ran-by-t3")}),
             ('claude-thread', 'thread', 'claudeAgent', 'claudeAgent', 'idle', '2026-08-01T10:00:00Z', ${thread("ran-in-terminal")})
         `;
-        yield* sql`INSERT INTO orchestration_v2_projection_run_attempts ${sql.insert({
-          attempt_id: "attempt",
-          thread_id: "thread",
-          run_id: "run",
-          attempt_ordinal: 1,
-          root_node_id: "node",
-          provider: "my-pi",
-          provider_thread_id: "pi-thread",
-          status: "completed",
-          payload_json: encodeUnknownJsonString({ nativeThreadId: file("left-by-t3") }),
-        })}`;
-        const service = yield* UsageService.make;
-        const { buckets } = yield* service.readSummary(WINDOW);
-        assert.deepStrictEqual(
-          buckets.map(({ provider, costUsd, t3CostUsd }) => ({ provider, costUsd, t3CostUsd })),
-          [
-            { provider: "claude", costUsd: 5, t3CostUsd: undefined },
-            { provider: "pi", costUsd: 4.5, t3CostUsd: 3 },
-          ],
-        );
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          layerService({
-            prefix: "usage-service-pi-t3-sessions-test",
-            home,
-            settings: withDefaultInstances(settings, "pi"),
-            ratesDocument: {
-              "claude-fable-5": { input_cost_per_token: 0, output_cost_per_token: 1 },
+          yield* sql`INSERT INTO orchestration_v2_projection_run_attempts ${sql.insert({
+            attempt_id: "attempt",
+            thread_id: "thread",
+            run_id: "run",
+            attempt_ordinal: 1,
+            root_node_id: "node",
+            provider: "my-pi",
+            provider_thread_id: "pi-thread",
+            status: "completed",
+            payload_json: encodeUnknownJsonString({ nativeThreadId: file("left-by-t3") }),
+          })}`;
+          yield* sql`INSERT INTO projection_projects ${sql.insert({
+            project_id: "deleted-project",
+            title: "App",
+            workspace_root: "/repo/app",
+            scripts_json: "[]",
+            created_at: "2026-08-01T10:00:00Z",
+            updated_at: "2026-08-01T10:00:00Z",
+            deleted_at: "2026-08-02T10:00:00Z",
+          })}`;
+          yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+            thread_id: "thread",
+            project_id: "deleted-project",
+            title: "Thread",
+            default_provider: "my-pi",
+            runtime_mode: "full-access",
+            interaction_mode: "default",
+            created_at: "2026-08-01T10:00:00Z",
+            updated_at: "2026-08-01T10:00:00Z",
+            payload_json: "{}",
+          })}`;
+          const service = yield* UsageService.make;
+          const { buckets, projectTotals, projects } = yield* service.readSummary(WINDOW);
+          assert.deepStrictEqual(projects, [
+            {
+              projectId: ProjectId.make("deleted-project"),
+              title: "App",
+              workspaceRoot: "/repo/app",
             },
-          }),
-        ),
-      );
-    }),
+          ]);
+          assert.sameDeepMembers(
+            (projectTotals ?? []).map(({ provider, projectId, costUsd }) => ({
+              provider,
+              projectId,
+              costUsd,
+            })),
+            [
+              { provider: "claude", projectId: undefined, costUsd: 5 },
+              { provider: "pi", projectId: undefined, costUsd: 1.5 },
+              { provider: "pi", projectId: ProjectId.make("deleted-project"), costUsd: 3 },
+            ],
+          );
+          assert.deepStrictEqual(
+            buckets.map(({ provider, costUsd, t3CostUsd }) => ({ provider, costUsd, t3CostUsd })),
+            [
+              { provider: "claude", costUsd: 5, t3CostUsd: undefined },
+              { provider: "pi", costUsd: 4.5, t3CostUsd: 3 },
+            ],
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-pi-t3-sessions-test",
+              home,
+              settings: withDefaultInstances(settings, "pi"),
+              ratesDocument: {
+                "claude-fable-5": { input_cost_per_token: 0, output_cost_per_token: 1 },
+              },
+            }),
+          ),
+        );
+      }),
   );
 });

@@ -38,7 +38,12 @@ export function mergeAnsweredUsage(
             summary:
               keepBucket === undefined
                 ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
+                : {
+                    ...summary,
+                    buckets: summary.buckets.filter(keepBucket),
+                    // Project totals are not split by bucket, so a narrowed answer has none.
+                    projectTotals: undefined,
+                  },
           },
         ],
   );
