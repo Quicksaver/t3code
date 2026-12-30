@@ -588,6 +588,31 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // The current project folder counts every started run. A former folder counts only
+  // runs with a checkpoint scope there. Keep the two clocks separate across moves.
+  // A started run without an end sorts after any ISO cutoff in the manifest index.
+  const folderRuns = (threadId: Statement.Fragment) => sql`json((
+    WITH ran AS MATERIALIZED (
+      SELECT run_id, completed_at FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${threadId} AND status <> 'queued'
+        AND json_extract(payload_json, '$.startedAt') IS NOT NULL
+    ), folders AS (
+      SELECT NULL AS cwd, MAX(completed_at) AS ended, MAX(completed_at IS NULL) AS unfinished
+      FROM ran
+      UNION ALL
+      SELECT json_extract(scope.payload_json, '$.cwd'), MAX(ran.completed_at),
+        MAX(ran.completed_at IS NULL)
+      FROM orchestration_v2_projection_checkpoint_scopes scope
+      JOIN ran ON ran.run_id = scope.run_id
+      WHERE scope.thread_id = ${threadId} AND json_extract(scope.payload_json, '$.cwd') IS NOT NULL
+      GROUP BY json_extract(scope.payload_json, '$.cwd')
+    )
+    SELECT json_object(
+      'until', CASE WHEN MAX(unfinished) THEN '~' ELSE COALESCE(MAX(ended), '') END,
+      'folders', json_group_array(json_object('cwd', cwd, 'ended', ended, 'unfinished', unfinished))
+    ) FROM folders
+  ))`;
+
   const upsertManifest = Effect.fn("ThreadColdStorage.upsertManifest")(function* (input: {
     readonly threadId: string;
     readonly status: ManifestRow["status"];
@@ -610,7 +635,8 @@ const make = Effect.gen(function* () {
           json_set(
             ${input.shellJson ?? null},
             '$.linkRequestChecksLaterRuns', json('true'),
-            '$.idleForStop', json(${input.idleForStop === true ? "true" : "false"})
+            '$.idleForStop', json(${input.idleForStop === true ? "true" : "false"}),
+            '$.folderRuns', ${input.status === "moving" ? folderRuns(sql`${input.threadId}`) : sql`NULL`}
           ),
           ${input.originalBytes ?? 0}, ${input.compressedBytes ?? 0}, ${updatedAt}
         )
@@ -1535,7 +1561,12 @@ const make = Effect.gen(function* () {
   const readCold = Effect.fn("ThreadColdStorage.readCold")(function* <A, E, R>(
     tables: ReadonlyArray<string>,
     read: (rows: ColdRows) => Effect.Effect<A, E, R>,
-    { among, keep, includeMoving = false }: ReadColdOptions = {},
+    {
+      among,
+      keep,
+      includeMoving = false,
+      includeEmpty = false,
+    }: ReadColdOptions & { includeEmpty?: boolean } = {},
   ) {
     const { threads, columns } = yield* Effect.gen(function* () {
       const only =
@@ -1593,11 +1624,11 @@ const make = Effect.gen(function* () {
       const stored = yield* readStoredRows(threadId, kindFilter, keep).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not read a cold conversation", { threadId, cause }).pipe(
-            Effect.as([]),
+            Effect.as(null),
           ),
         ),
       );
-      if (stored.length === 0) continue;
+      if (stored === null || (!includeEmpty && stored.length === 0)) continue;
       const size = stored.reduce((total, [, rows]) => total + rows.length, 0);
       if (chars + size > COLD_READ_CHARS || threadIds.length === COLD_READ_THREADS) yield* flush;
       threadIds.push(threadId);
@@ -1610,6 +1641,29 @@ const make = Effect.gen(function* () {
     }
     yield* flush;
     return results;
+  });
+
+  // Older bundles need only these two tables. A concurrent restore clears the
+  // shell and a new move supplies its own summary, so neither can be overwritten.
+  const backfillFolderRuns = Effect.gen(function* () {
+    const missing = yield* sql<{ thread_id: string }>`
+      SELECT thread_id FROM thread_archive_manifests
+      JOIN ${sql(ARCHIVE_SCHEMA)}.archive_threads USING (thread_id)
+      WHERE ${sql.literal(ProjectionStore.COLD_MANIFEST_SQL)}
+        AND json_valid(shell_json) AND json_type(shell_json, '$.folderRuns') IS NULL
+    `;
+    if (missing.length === 0) return;
+    yield* readCold(
+      ["orchestration_v2_projection_runs", "orchestration_v2_projection_checkpoint_scopes"],
+      ({ shadow, threadIds }) => sql`
+        ${shadow}
+        UPDATE thread_archive_manifests AS m
+        SET shell_json = json_set(shell_json, '$.folderRuns', ${folderRuns(sql`m.thread_id`)})
+        WHERE ${sql.in("thread_id", threadIds)} AND ${sql.literal(ProjectionStore.COLD_MANIFEST_SQL)}
+          AND json_type(shell_json, '$.folderRuns') IS NULL
+      `,
+      { among: missing.map((row) => row.thread_id), includeMoving: true, includeEmpty: true },
+    );
   });
 
   return ThreadColdStorage.of({
@@ -1659,7 +1713,7 @@ const make = Effect.gen(function* () {
     }),
     requestCompaction,
     awaitCompaction,
-    reconcile: reconcile.pipe(mapError("reconcile")),
+    reconcile: reconcile.pipe(Effect.andThen(backfillFolderRuns), mapError("reconcile")),
   });
 });
 

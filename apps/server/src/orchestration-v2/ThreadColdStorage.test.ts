@@ -4,6 +4,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointScopeId,
   CommandId,
   ContextTransferId,
   EventId,
@@ -2640,6 +2641,90 @@ it.effect.each([
       yield* cold.withHot(threadId, Effect.void);
       assert.deepEqual(yield* readRows, migrated);
     }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("preserves project folder run evidence across cold moves and restores", () =>
+  Effect.gen(function* () {
+    const cold = yield* ThreadColdStorage.ThreadColdStorage;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const since = yield* DateTime.now;
+    const active = yield* seedArchivedThread("active-folder", { archive: false });
+    const { threadId, nodeId } = yield* seedArchivedThread("other-folder");
+    const later = DateTime.add(since, { seconds: 1 });
+    const first = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+    const runId = RunId.make("run:later-folder");
+    yield* commit(threadId, "later-folder", [
+      {
+        id: EventId.make("event:original-folder"),
+        type: "checkpoint-scope.created",
+        threadId,
+        occurredAt: since,
+        payload: {
+          id: CheckpointScopeId.make("scope:original"),
+          threadId,
+          runId: first.id,
+          nodeId,
+          parentScopeId: null,
+          providerThreadId: null,
+          kind: "root_run",
+          ordinalWithinParent: 0,
+          advancesAppRunCount: true,
+          cwd: "/original",
+          createdAt: since,
+        },
+      },
+      {
+        id: EventId.make("event:later-folder"),
+        type: "run.created",
+        threadId,
+        runId,
+        occurredAt: later,
+        payload: {
+          ...first,
+          id: runId,
+          ordinal: 2,
+          requestedAt: later,
+          startedAt: later,
+          completedAt: later,
+        },
+      },
+    ]);
+    yield* TestClock.adjust("1 second");
+    const shared = (project: string, workspaceRoot: string, start = since) =>
+      projections.hasOtherProjectFolderRun({
+        threadId: active.threadId,
+        projectId: ProjectId.make(project),
+        workspaceRoot,
+        since: start,
+      });
+    const check = Effect.gen(function* () {
+      assert.isTrue(yield* shared("project:cold", "/current"));
+      assert.isTrue(yield* shared("project:other", "/original"));
+      assert.isFalse(yield* shared("project:other", "/unrelated"));
+      assert.isFalse(yield* shared("project:other", "/original", later));
+      assert.isTrue(yield* shared("project:cold", "/current", later));
+      assert.isFalse(
+        yield* shared("project:cold", "/current", DateTime.add(later, { milliseconds: 1 })),
+      );
+    });
+    yield* check;
+    yield* cold.archive(threadId, Effect.void);
+    assert.equal(yield* manifestStatus(threadId), "cold");
+    yield* check;
+    yield* sql`UPDATE thread_archive_manifests SET status = 'moving' WHERE thread_id = ${threadId}`;
+    yield* check;
+    yield* sql`
+      UPDATE thread_archive_manifests SET shell_json = json_remove(shell_json, '$.folderRuns')
+      WHERE thread_id = ${threadId}
+    `;
+    assert.isTrue(yield* shared("project:other", "/original"));
+    yield* cold.reconcile;
+    yield* check;
+    assert.equal(yield* manifestStatus(threadId), "moving");
+    yield* cold.withHot(threadId, Effect.void);
+    yield* check;
+  }).pipe(Effect.provide(TestLayer)),
 );
 
 it.effect("counts a cold conversation in Wrapped and in the thread list's status filter", () =>
