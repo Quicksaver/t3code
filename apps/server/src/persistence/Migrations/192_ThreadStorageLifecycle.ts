@@ -31,7 +31,11 @@ export default Effect.gen(function* () {
   `;
   yield* sql`
     CREATE INDEX idx_thread_archive_folder_runs
-    ON thread_archive_manifests(status, COALESCE(json_extract(shell_json, '$.folderRuns.until'), updated_at))
+    ON thread_archive_manifests(
+      status,
+      CASE WHEN json_valid(shell_json) THEN json_extract(shell_json, '$.folderRuns.until') END,
+      updated_at
+    )
     WHERE status IN ('moving', 'cold')
   `;
 });

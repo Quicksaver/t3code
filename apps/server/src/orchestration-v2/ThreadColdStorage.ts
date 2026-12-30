@@ -598,7 +598,7 @@ const make = Effect.gen(function* () {
         AND json_extract(payload_json, '$.startedAt') IS NOT NULL
     ), folders AS (
       SELECT NULL AS cwd, MAX(completed_at) AS ended, MAX(completed_at IS NULL) AS unfinished
-      FROM ran
+      FROM ran HAVING COUNT(*) > 0
       UNION ALL
       SELECT json_extract(scope.payload_json, '$.cwd'), MAX(ran.completed_at),
         MAX(ran.completed_at IS NULL)
@@ -1566,7 +1566,8 @@ const make = Effect.gen(function* () {
       keep,
       includeMoving = false,
       includeEmpty = false,
-    }: ReadColdOptions & { includeEmpty?: boolean } = {},
+      batchChars = COLD_READ_CHARS,
+    }: ReadColdOptions & { includeEmpty?: boolean; batchChars?: number } = {},
   ) {
     const { threads, columns } = yield* Effect.gen(function* () {
       const only =
@@ -1630,7 +1631,7 @@ const make = Effect.gen(function* () {
       );
       if (stored === null || (!includeEmpty && stored.length === 0)) continue;
       const size = stored.reduce((total, [, rows]) => total + rows.length, 0);
-      if (chars + size > COLD_READ_CHARS || threadIds.length === COLD_READ_THREADS) yield* flush;
+      if (chars + size > batchChars || threadIds.length === COLD_READ_THREADS) yield* flush;
       threadIds.push(threadId);
       chars += size;
       for (const [table, rows] of stored) {
@@ -1650,7 +1651,9 @@ const make = Effect.gen(function* () {
       SELECT thread_id FROM thread_archive_manifests
       JOIN ${sql(ARCHIVE_SCHEMA)}.archive_threads USING (thread_id)
       WHERE ${sql.literal(ProjectionStore.COLD_MANIFEST_SQL)}
-        AND json_valid(shell_json) AND json_type(shell_json, '$.folderRuns') IS NULL
+        AND ${sql.literal(ProjectionStore.COLD_FOLDER_RUN_UNTIL_SQL)} IS NULL
+        AND archive_version = ${ARCHIVE_VERSION}
+        AND CASE WHEN json_valid(shell_json) THEN json_type(shell_json, '$.folderRuns') IS NULL END
     `;
     if (missing.length === 0) return;
     yield* readCold(
@@ -1660,9 +1663,15 @@ const make = Effect.gen(function* () {
         UPDATE thread_archive_manifests AS m
         SET shell_json = json_set(shell_json, '$.folderRuns', ${folderRuns(sql`m.thread_id`)})
         WHERE ${sql.in("thread_id", threadIds)} AND ${sql.literal(ProjectionStore.COLD_MANIFEST_SQL)}
-          AND json_type(shell_json, '$.folderRuns') IS NULL
+          AND CASE WHEN json_valid(shell_json) THEN json_type(shell_json, '$.folderRuns') IS NULL END
       `,
-      { among: missing.map((row) => row.thread_id), includeMoving: true, includeEmpty: true },
+      {
+        among: missing.map((row) => row.thread_id),
+        includeMoving: true,
+        includeEmpty: true,
+        // Each manifest scans the batch's shadow tables while holding the writer.
+        batchChars: 1024 * 1024,
+      },
     );
   });
 

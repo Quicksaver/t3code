@@ -1909,6 +1909,10 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
 /** SQL over `thread_archive_manifests`: the thread's conversation rows live in its cold bundle. */
 export const COLD_MANIFEST_SQL = "status IN ('moving', 'cold')";
 
+// Both expressions must match migration 192's partial index idx_thread_archive_folder_runs.
+export const COLD_FOLDER_RUN_UNTIL_SQL =
+  "CASE WHEN json_valid(shell_json) THEN json_extract(shell_json, '$.folderRuns.until') END";
+
 // What a cold thread's shell shows for each field the thread payload does not hold. "frozen" fields
 // come from rows ThreadColdStorage moves, so it saves them first. "live" ones stay current without them.
 const COLD_SHELL_DERIVED_FIELDS = {
@@ -14793,22 +14797,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT m.thread_id FROM thread_archive_manifests m
           JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
           WHERE ${sql.literal(COLD_MANIFEST_SQL)}
-            AND COALESCE(json_extract(m.shell_json, '$.folderRuns.until'), m.updated_at) >= ${since}
-            AND (
-              -- While older bundles await backfill, a recent move may have hidden a matching scope.
-              json_type(m.shell_json, '$.folderRuns') IS NULL
-              OR EXISTS (
-                SELECT 1 FROM json_each(m.shell_json, '$.folderRuns.folders') f
-                WHERE (
-                  json_extract(f.value, '$.cwd') = ${input.workspaceRoot}
-                  OR (json_extract(f.value, '$.cwd') IS NULL AND t.project_id = ${input.projectId}
-                    AND json_extract(t.payload_json, '$.worktreePath') IS NULL)
-                ) AND (
-                  json_extract(f.value, '$.ended') >= ${since}
-                  OR (json_extract(f.value, '$.unfinished') AND (t.deleted_at IS NULL OR t.deleted_at >= ${since}))
-                )
+            AND ${sql.literal(COLD_FOLDER_RUN_UNTIL_SQL)} >= ${since}
+            AND EXISTS (
+              SELECT 1 FROM json_each(
+                CASE WHEN json_valid(m.shell_json) THEN m.shell_json END, '$.folderRuns.folders'
+              ) f
+              WHERE (
+                json_extract(f.value, '$.cwd') = ${input.workspaceRoot}
+                OR (json_extract(f.value, '$.cwd') IS NULL AND t.project_id = ${input.projectId}
+                  AND json_extract(t.payload_json, '$.worktreePath') IS NULL)
+              ) AND (
+                json_extract(f.value, '$.ended') >= ${since}
+                OR (json_extract(f.value, '$.unfinished') AND (t.deleted_at IS NULL OR t.deleted_at >= ${since}))
               )
             )
+          UNION
+          -- A recent move without a readable summary may have hidden a matching scope.
+          SELECT thread_id FROM thread_archive_manifests
+          WHERE ${sql.literal(COLD_MANIFEST_SQL)}
+            AND ${sql.literal(COLD_FOLDER_RUN_UNTIL_SQL)} IS NULL AND updated_at >= ${since}
         ),
         -- Climbs from each subagent to the thread it works for; a fork works for itself.
         climb(started_id, thread_id, parent_id) AS (

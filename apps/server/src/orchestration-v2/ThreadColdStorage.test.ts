@@ -2719,9 +2719,18 @@ it.effect("preserves project folder run evidence across cold moves and restores"
       WHERE thread_id = ${threadId}
     `;
     assert.isTrue(yield* shared("project:other", "/original"));
+    yield* sql`UPDATE cold_archive.archive_threads SET archive_version = 99 WHERE thread_id = ${threadId}`;
+    yield* cold.reconcile;
+    assert.isTrue(yield* shared("project:other", "/unrelated"));
+    yield* sql`UPDATE cold_archive.archive_threads SET archive_version = 1 WHERE thread_id = ${threadId}`;
     yield* cold.reconcile;
     yield* check;
     assert.equal(yield* manifestStatus(threadId), "moving");
+    yield* sql`UPDATE thread_archive_manifests SET shell_json = '' WHERE thread_id = ${threadId}`;
+    assert.isTrue(yield* shared("project:other", "/original"));
+    assert.isFalse(
+      yield* shared("project:cold", "/current", DateTime.add(later, { milliseconds: 1 })),
+    );
     yield* cold.withHot(threadId, Effect.void);
     yield* check;
   }).pipe(Effect.provide(TestLayer)),
