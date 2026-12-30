@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts/git";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Git paths use POSIX separators on every host and this parser is synchronous.
 import * as NodePath from "node:path";
+import { isNulFile } from "../vcs/gitNulFiles.ts";
 
 export function fileChangesRelativeToCwd(
   files: readonly VcsPanelFileChange[],
@@ -181,7 +182,13 @@ function addChange(
   });
 }
 
+function untrackedPath(line: string, platform: NodeJS.Platform) {
+  const path = decodeGitQuotedPath(line.slice(2));
+  return isNulFile(path, platform) ? null : path;
+}
+
 export function parsePorcelainStatus(input: {
+  platform: NodeJS.Platform;
   status: string;
   stagedFiles?: readonly VcsPanelFileChange[];
   stagedStats: Map<string, { insertions: number; deletions: number }>;
@@ -197,7 +204,8 @@ export function parsePorcelainStatus(input: {
     if (line.length === 0 || line.startsWith("#")) continue;
     if (line.startsWith("? ")) {
       if (input.unstagedFiles !== undefined) continue;
-      const path = decodeGitQuotedPath(line.slice(2));
+      const path = untrackedPath(line, input.platform);
+      if (path === null) continue;
       addChange(unstaged, {
         path,
         originalPath: null,
@@ -274,19 +282,25 @@ export function parsePorcelainStatus(input: {
   ];
 }
 
-export function untrackedPathsFromPorcelain(status: string): string[] {
-  return status
-    .split(/\r?\n/u)
-    .flatMap((line) => (line.startsWith("? ") ? [decodeGitQuotedPath(line.slice(2))] : []));
+export function untrackedPathsFromPorcelain(status: string, platform: NodeJS.Platform): string[] {
+  const paths: string[] = [];
+  for (const line of status.split(/\r?\n/u)) {
+    if (!line.startsWith("? ")) continue;
+    const path = untrackedPath(line, platform);
+    if (path !== null) paths.push(path);
+  }
+  return paths;
 }
 
 export function unstagedFilesFromPorcelainStatus(input: {
+  platform: NodeJS.Platform;
   status: string;
   unstagedStats?: Map<string, { insertions: number; deletions: number }>;
   untrackedStats?: Map<string, { insertions: number; deletions: number }>;
 }): readonly VcsPanelFileChange[] {
   return (
     parsePorcelainStatus({
+      platform: input.platform,
       status: input.status,
       stagedStats: new Map(),
       unstagedStats: input.unstagedStats ?? new Map(),

@@ -164,6 +164,7 @@ export function makeSourceControlPanelReaders(deps: SourceControlPanelReaderDepe
 
   const readWorkingTreeChangeGroups = (
     cwd: string,
+    platform: NodeJS.Platform,
   ): Effect.Effect<
     {
       readonly porcelain: string;
@@ -220,6 +221,7 @@ export function makeSourceControlPanelReaders(deps: SourceControlPanelReaderDepe
           unstagedNumstat,
           prefix,
           changeGroups: parsePorcelainStatus({
+            platform,
             status: porcelain,
             stagedFiles,
             stagedStats: parseNumstat(stagedNumstat, prefix),

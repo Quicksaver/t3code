@@ -254,7 +254,10 @@ describe("SourceControlPanelService", () => {
       ]);
 
       calls.length = 0;
-      yield* service.enrichWorkingTreeFiles({ cwd: "/repo", paths: ["changed.txt"] });
+      yield* service.enrichWorkingTreeFiles({
+        cwd: "/repo",
+        paths: ["changed.txt", "NUL", "src/nUl"],
+      });
       assert.deepStrictEqual(calls, [], "enrichment should reuse the snapshot's Git scans");
 
       refs = "rewritten refs with the same commit date";
@@ -287,6 +290,8 @@ describe("SourceControlPanelService", () => {
                           "# branch.upstream origin/main",
                           `# branch.ab +${aheadCount} -0`,
                           "1 .M N... 100644 100644 100644 222222 333333 changed.txt",
+                          "? NUL",
+                          "? src/nUl",
                         ].join("\n")
                       : [
                           "# branch.oid abc",
@@ -321,6 +326,7 @@ describe("SourceControlPanelService", () => {
           },
         ),
       ),
+      Effect.provideService(HostProcess.Platform, "win32"),
     );
   });
 

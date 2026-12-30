@@ -53,6 +53,7 @@ import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
 } from "@t3tools/shared/backgroundActivitySettings";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -299,6 +300,7 @@ export type RunPanelGit = (
 ) => Effect.Effect<string, GitCommandError>;
 
 const make = Effect.fn("makeSourceControlPanelService")(function* () {
+  const platform = yield* HostProcess.Platform;
   const digest = yield* Digest.Digest;
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* GitVcsDriver;
@@ -857,7 +859,7 @@ const make = Effect.fn("makeSourceControlPanelService")(function* () {
   );
 
   const readWorkingTreeChangeGroups = (cwd: string) =>
-    readRawWorkingTreeChangeGroups(cwd).pipe(
+    readRawWorkingTreeChangeGroups(cwd, platform).pipe(
       Effect.tap((result) =>
         Cache.set(enrichmentStatusCache, path.resolve(cwd), [
           result.porcelain,
@@ -876,9 +878,10 @@ const make = Effect.fn("makeSourceControlPanelService")(function* () {
       );
 
       const requestedPathSet = new Set(requestedPaths);
-      const untrackedPaths = untrackedPathsFromPorcelain(porcelain);
+      const untrackedPaths = untrackedPathsFromPorcelain(porcelain, platform);
       const untrackedPathSet = new Set(untrackedPaths);
       const unstagedFiles = unstagedFilesFromPorcelainStatus({
+        platform,
         status: porcelain,
         unstagedStats: parseNumstat(unstagedNumstat, prefix),
       });
