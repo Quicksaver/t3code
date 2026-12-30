@@ -22,6 +22,7 @@ import {
   SourceControlPanelService,
   layer as SourceControlPanelServiceLayer,
 } from "./SourceControlPanelService.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import { SourceControlProviderRegistry } from "./SourceControlProviderRegistry.ts";
 import { GitManager } from "../git/GitManager.ts";
@@ -479,6 +480,8 @@ describe("SourceControlPanelService", () => {
   it.effect("includes dirty non-current worktrees as separate change sets", () => {
     const rootPath = process.cwd();
     const worktreePath = `${process.cwd()}/..`;
+    const nulOnlyPath = `${rootPath}/../..`;
+    const cleanPath = `${rootPath}/../../..`;
     return Effect.gen(function* () {
       const service = yield* SourceControlPanelService;
 
@@ -519,6 +522,7 @@ describe("SourceControlPanelService", () => {
               },
             ],
           },
+          { branchName: "nul-only", worktreePath: nulOnlyPath, files: [] },
         ],
       );
       assert.equal(snapshot.changeGroups.flatMap((group) => group.files).length, 0);
@@ -533,6 +537,8 @@ describe("SourceControlPanelService", () => {
                     [
                       `main\t*\t${rootPath}\t2026-06-20T12:00:00.000Z\torigin/main\t`,
                       `feature/source-control\t\t${worktreePath}\t2026-06-21T12:00:00.000Z\torigin/feature/source-control\t`,
+                      `nul-only\t\t${nulOnlyPath}\t2026-06-20T12:00:00.000Z\t\t`,
+                      `clean\t\t${cleanPath}\t2026-06-20T12:00:00.000Z\t\t`,
                     ].join("\n"),
                   );
                 case "vcs.panel.worktrees":
@@ -546,9 +552,20 @@ describe("SourceControlPanelService", () => {
                       "HEAD def",
                       "branch refs/heads/feature/source-control",
                       "",
+                      `worktree ${nulOnlyPath}`,
+                      "HEAD abc",
+                      "branch refs/heads/nul-only",
+                      "",
+                      `worktree ${cleanPath}`,
+                      "HEAD abc",
+                      "branch refs/heads/clean",
+                      "",
                     ].join("\n"),
                   );
                 case "vcs.panel.statusPorcelain":
+                  if (input.cwd === nulOnlyPath)
+                    return success("# branch.head nul-only\n? src/nUl");
+                  if (input.cwd === cleanPath) return success("# branch.head clean");
                   if (input.cwd === worktreePath) {
                     return success(
                       [
@@ -587,6 +604,7 @@ describe("SourceControlPanelService", () => {
           },
         ),
       ),
+      Effect.provideService(HostProcess.Platform, "win32"),
     );
   });
 

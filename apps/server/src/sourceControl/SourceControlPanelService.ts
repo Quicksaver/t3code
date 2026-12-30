@@ -966,7 +966,9 @@ const make = Effect.fn("makeSourceControlPanelService")(function* () {
       const key = `${worktreePath}\0${branch.name}`;
       const read = readWorkingTreeChangeGroups(worktreePath).pipe(
         Effect.map((result): VcsPanelWorktreeChangeSet | null =>
-          changeGroupsHaveFiles(result.changeGroups)
+          // An empty set keeps peer sync from pulling a dirty sibling whose only files are hidden NULs.
+          changeGroupsHaveFiles(result.changeGroups) ||
+          (platform === "win32" && /^\? /mu.test(result.porcelain))
             ? {
                 branchName: branch.name,
                 worktreePath,
