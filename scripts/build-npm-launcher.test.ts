@@ -16,6 +16,7 @@ import * as NodeHttp from "node:http";
 
 import { npmReleaseDatabaseMigration } from "@t3tools/shared/cliRelease";
 
+import { migrationManifest } from "../apps/server/src/persistence/Migrations.ts";
 import { buildNpmLauncher } from "./build-npm-launcher.ts";
 
 const VERSION = "1.2.3";
@@ -137,7 +138,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         assert.deepStrictEqual(manifest.bin, { t3: "./bin/t3.mjs" });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);
-        assert.isAbove(npmReleaseDatabaseMigration(manifest) ?? 0, 0);
+        assert.equal(npmReleaseDatabaseMigration(manifest), migrationManifest.at(-1)?.[0]);
 
         const installed = path.join(root, "installed");
         yield* fs.makeDirectory(installed);
