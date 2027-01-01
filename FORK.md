@@ -333,7 +333,7 @@ Upstream's native highlighting module replaces Shiki and removes the dependency 
 
 Expo Widgets 58.0.29 supplies Windows drive-letter and UNC resolution through `path.win32.isAbsolute` and real-path handling for the layout-registry script entrypoint. Keep its upstream iOS widget patch; Windows builds need no fork resolver patch, entrypoint patch, or installed-package rewrite in `scripts/worktree-android-build.ts`.
 
-The resolver block list in `apps/mobile/metro.base.js` excludes the worktree's `.t3` directory itself and its descendants with either path separator. Keep the exclusion in that base file; `metro.config.js` loads it and only generates the license and stream modules. The watcher must not enter runtime state, where atomic cache writes can remove a file between discovery and watch registration. Windows native preparation runs before the test backend and Metro start so their watchers cannot hold dependency directories open during installation.
+The resolver block list in `apps/mobile/metro.base.js` excludes the worktree's `.t3` directory itself and its descendants with either path separator. Keep the exclusion in that base file; `metro.config.js` loads it and only generates the license, build-info and stream modules. The watcher must not enter runtime state, where atomic cache writes can remove a file between discovery and watch registration. Windows native preparation runs before the test backend and Metro start so their watchers cannot hold dependency directories open during installation.
 
 Primary files:
 
