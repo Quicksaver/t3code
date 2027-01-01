@@ -7,7 +7,10 @@ const extraThemes = require("./generated-uniwind-theme-names.json");
 const config = getDefaultConfig(__dirname);
 const workspaceRoot = path.resolve(__dirname, "../..");
 const generatedLicenseModuleRoot = path.join(__dirname, ".generated", "third-party-licenses");
-const escapedWorkspaceRoot = workspaceRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapedWorkspaceRoot = workspaceRoot
+  .split(/[\\/]/)
+  .map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .join("[/\\\\]");
 const generatedDeviceStreamRoot = path.join(__dirname, ".generated", "device-stream");
 const generatedPreviewStreamRoot = path.join(__dirname, ".generated", "preview-stream");
 const generatedBuildInfoRoot = path.join(__dirname, ".generated", "build-info");
@@ -21,7 +24,7 @@ config.resolver = {
       : config.resolver?.blockList
         ? [config.resolver.blockList]
         : []),
-    new RegExp(`${escapedWorkspaceRoot}[/\\\\]\\.t3[/\\\\].*`),
+    new RegExp(`^${escapedWorkspaceRoot}[/\\\\]\\.t3(?:[/\\\\].*)?$`),
   ],
   extraNodeModules: {
     ...config.resolver?.extraNodeModules,

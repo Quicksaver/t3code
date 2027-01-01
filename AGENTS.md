@@ -58,12 +58,13 @@ Use your judgment on defaults. If the developer's request conflicts with a rule 
 
 - Keep `~/.t3/userdata` read-only. Never serve from it, clean it up or symlink it into dev. Copy settings or secrets only when needed. Linked worktrees seed automatically from small databases.
 - For fresh history, stop the target dev server and check disk space first. Migration replaces the destination database with a filtered snapshot of `statev2.sqlite`. In a linked worktree, run `vp run migrate-dev-db`. In a plain clone or main checkout, run `vp run migrate-dev-db --base-dir .t3` then `vp run dev --home-dir .t3` from the repo root.
-- Keep servers, Metro and builds attached to your shell unless asked otherwise. Use the harness stop command (`vp` may leave children running). Never kill by name, path or pattern. Only kill a PID captured at launch or, on Linux, the owner of your port from `ss -H -ltnp` after verifying `/proc/<pid>/cwd` is your worktree.
+- Keep servers, Metro and builds attached to your shell unless asked otherwise. Use the harness stop command (`vp` may leave children running). Stop only processes started by this thread or its delegated tasks, including surviving children and detached helpers. Prefer tracked PIDs. Otherwise verify process identity and task ownership before stopping them. Never kill by name, path or pattern alone. Ask only when ownership or impact on unrelated work remains unclear.
 - Bound ad hoc build, bundle and replay loops. On Linux use `systemd-run --user --scope --quiet --collect --slice-inherit -p MemoryMax=4G -p MemorySwapMax=0 -- timeout -k 10 300 <command>`. Where unavailable, cap item count and runtime. After exit 137, shrink the job before retrying.
 
 ## Working locally
 
 - Wait while `.t3/setup-running` names a live PID. Never race installs. Check `.t3/setup-failed` for errors. If no `.t3/setup-*` marker exists, run `vp i`. Put extra worktrees next to this one and remove them when done.
+- An explicit `--home-dir` overrides the development default. The runner treats the live `~/.t3` home as unset when choosing backend state and the Electron profile.
 - [Dev setup, ports and auth](docs/operations/00_development.md). Keep browser dev single-origin for remote users. Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset.
 - To share, run `vp run dev --share --home-dir .t3` from the repo root and give the user the full `pairingUrl:` unopened. Never consume their link or configure `tailscale serve` manually. Mint a replacement with `node apps/server/src/bin.ts pair --base-dir .t3` from the same root.
 
@@ -109,3 +110,15 @@ Correct outdated guidance in place. Most changes need no new docs.
 
 - Keep `docs/internals/` for durable decisions, cross-component constraints and traps the code can't explain. Link to source. Skip field lists, control flow, file catalogs and PR summaries. Comment only on a constraint the code cannot show (1–4 lines).
 - `docs/user/` helps users accomplish tasks. Maintainer runbooks belong in `docs/operations/`. Track work in issues or project items. Keep plans, research and scratch files outside the worktree.
+
+## Fork
+
+This main checkout is a fork of the original `upstream` branch.
+
+- When performing or evaluating implementation work in this checkout, study `FORK.md` before acting.
+- Otherwise, when the task is only to orchestrate worktree subagents, follow only the referenced instructions instead without reading any additional documentation files.
+- The information about each customization line of work recorded in `FORK.md` is synced to each branch's own `BRANCH_DETAILS.md` file. That file and any accessory documentation referenced in it are purposefully git-ignored through the repository's `.git/info/exclude`: keep them accurate and updated with ongoing development in the worktree, but never commit them to the branch. `base/fork` tracks copies of the accessory documentation.
+- Any changes to `AGENTS.md` or `FORK.md` must remain mirrored between `main` and `base/fork`.
+- After creating a worktree on Windows, run the `Setup Worktree` T3 task in that worktree before doing any other work there.
+- A feature or fix branch applies migrations directly after the `base/main` migration tail. Use the next migration number and fold the branch's final schema and data work into that migration; branch-only intermediate states are not part of its upstream merge history.
+- `fork/main` may have already run intermediate development migrations. Before integrating or renumbering branch migrations there, inspect the applied database ledger and schema, preserve every published fork migration, and add only the migration work that the running database has not applied. All server migrations share `effect_sql_migrations`; feature-specific ledgers are not used.

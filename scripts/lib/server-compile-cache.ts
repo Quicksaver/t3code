@@ -166,14 +166,28 @@ export async function generatePreparedServerCache(resourcesInput: string): Promi
   await import(NodeURL.pathToFileURL(NodePath.join(dist, server)).href);
   NodeModule.flushCompileCache();
   const active = NodeModule.getCompileCacheDir()!;
-  const entries = files
+  const candidates = files
     .filter((file) => file.endsWith(".mjs"))
     .flatMap((file) => {
       const key = cacheKey(active, NodePath.join(dist, file));
-      if (!NodeFS.existsSync(NodePath.join(active, key))) return [];
-      NodeFS.copyFileSync(NodePath.join(active, key), NodePath.join(prepared, key));
-      return [{ module: `${archive}/apps/server/dist/${file}`, file: key }];
+      const source = NodePath.join(active, key);
+      if (!NodeFS.existsSync(source)) return [];
+      const required = file === cli || file === server;
+      const size =
+        process.platform === "win32" && !required
+          ? NodeFS.statSync(source).size
+          : Number.MAX_SAFE_INTEGER;
+      return size < 8 * 1024 ? [] : [{ file, key, source, size }];
     });
+  // Windows limits loose files. Reserve two slots for the entry points and let Node compile smaller chunks on demand.
+  const selected =
+    process.platform === "win32"
+      ? candidates.sort((a, b) => b.size - a.size).slice(0, 32)
+      : candidates;
+  const entries = selected.map(({ file, key, source }) => {
+    NodeFS.copyFileSync(source, NodePath.join(prepared, key));
+    return { module: `${archive}/apps/server/dist/${file}`, file: key };
+  });
   if (![cli, server].every((file) => entries.some((entry) => entry.module.endsWith(`/${file}`))))
     throw new Error("Packaged engine cache key format is unsupported");
   NodeFS.writeFileSync(

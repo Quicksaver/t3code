@@ -550,6 +550,7 @@ const migrationEntries = [
   [190, "LaunchNotices", () => import("./Migrations/190_LaunchNotices.ts")],
   [191, "SubagentThreadIndex", () => import("./Migrations/191_SubagentThreadIndex.ts")],
   [192, "RunInstanceExecutionOrder", () => import("./Migrations/192_RunInstanceExecutionOrder.ts")],
+  [193, "DropMagiTables", () => import("./Migrations/193_DropMagiTables.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -690,6 +691,19 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
+  // The retired archive database can hold the only copy of these conversations.
+  if (recorded.some(({ id, name }) => id === 71 && name === "ThreadStorageLifecycle")) {
+    const pending = yield* sql`
+      SELECT 1 FROM thread_archive_manifests WHERE status IN ('cold', 'moving', 'restored') LIMIT 1
+    `;
+    if (pending.length > 0) {
+      return yield* new UnsupportedMigrationHistoryError({
+        kind: "BadState",
+        message:
+          "Compressed conversations need offline restoration. Stop the old server and follow the one-time archive conversion in FORK.md.",
+      });
+    }
+  }
   const result = checkMigrationHistory(recorded, throughId);
   if (result.reason !== undefined) {
     return yield* new UnsupportedMigrationHistoryError({
